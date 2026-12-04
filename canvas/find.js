@@ -5,7 +5,7 @@
 //
 // Every word must be in the row, in any case. `is:<state>` picks by state instead of by words: `is:red` (a failing check,
 // a Note that does not build), `is:ok`, `is:agent` (a check an agent added), `is:waiting` (a Note not built for its
-// source). Nothing here draws but sift(), which only hides rows of what the canvas drew.
+// source), `is:gone` (a design let go of). Nothing here draws but sift(), which only hides rows of what the canvas drew.
 
 export function query(text) {
   const words = String(text ?? '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -40,7 +40,7 @@ export function prune(tree, q, checks = {}) {
   };
   const main = tree.main && cut(tree.main);
   return { ...tree, main, named: tree.named && !!main, others: tree.others.map(cut).filter(Boolean),
-    shared: tree.shared.filter((n) => q.test(n, ['module'])) };
+    shared: tree.shared.filter((n) => q.test(n, ['module'])), gone: (tree.gone ?? []).filter((n) => q.test(n, ['gone'])) };
 }
 
 /** How many Notes the pruned tree found, each counted once however often it is used. */
@@ -48,6 +48,7 @@ export function found(tree) {
   const names = new Set();
   const walk = (t) => { if (t.hit) names.add(t.name); t.children.forEach(walk); };
   [tree.main, ...tree.others].filter(Boolean).forEach(walk);
+  for (const n of tree.gone ?? []) names.add(n);
   return names.size;
 }
 

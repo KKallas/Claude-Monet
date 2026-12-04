@@ -382,6 +382,12 @@ body.row-resizing, body.row-resizing * { cursor: row-resize !important; user-sel
 .item small.main { color: var(--accent); }
 .twig-head { padding: 10px 14px 3px; color: var(--text-muted); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
 .item.guess, .item.shared { white-space: normal; font-size: 11px; cursor: default; }
+.twig-head { display: flex; align-items: baseline; gap: 6px; }
+.twig-head .x { margin-left: auto; padding: 0 5px; border: 0; background: none; color: var(--text-muted); font-size: 10px; letter-spacing: 0; text-transform: none; }
+.twig-head .x:hover { color: var(--accent); background: none; }
+.twig-head.gone { cursor: pointer; }
+.twig-head.gone:hover { color: var(--text); }
+.item.twig.gone { opacity: .6; }
 
 /* the video rendered in the background, played over the view */
 /* Docs: the project's words and scripts, over the view and the panel (docs.js) */

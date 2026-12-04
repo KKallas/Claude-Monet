@@ -11,7 +11,9 @@ function grow(name, rows, path = []) {
 }
 
 export function noteTree(list, main) {
-  const rows = new Map((list ?? []).map((r) => [r.name, r]));
+  // the designs let go of are apart, by name: nothing kept uses one (the server says so), so no branch is cut
+  const gone = (list ?? []).filter((r) => r.let_go).map((r) => r.name).sort();
+  const rows = new Map((list ?? []).filter((r) => !r.let_go).map((r) => [r.name, r]));
   const notes = [...rows.values()].filter((r) => r.kind !== 'module');
   const used = new Set(notes.flatMap((r) => r.uses ?? []));
   const top = notes.filter((r) => !used.has(r.name)).map((r) => r.name);
@@ -26,8 +28,25 @@ export function noteTree(list, main) {
   for (const r of notes) if (!seen.has(r.name)) { const t = grow(r.name, rows); trees.push(t); walk(t); }
   return {
     main: head, named: !!main?.named && !!head, others: trees,
-    shared: [...rows.values()].filter((r) => r.kind === 'module').map((r) => r.name).sort(),
+    shared: [...rows.values()].filter((r) => r.kind === 'module').map((r) => r.name).sort(), gone,
   };
+}
+
+// What letting go of these designs takes with them: they, and what they use (Notes and modules, all the way down) that
+// no Note kept still uses. Asked of the rows as status gives them; the server refuses what a kept Note uses.
+export function letGoWith(list, names) {
+  const kept = new Map((list ?? []).filter((r) => !r.let_go).map((r) => [r.name, r.uses ?? []]));
+  const take = new Set();
+  const todo = names.filter((n) => kept.has(n));
+  while (todo.length) { const n = todo.pop(); if (!take.has(n)) { take.add(n); todo.push(...(kept.get(n) ?? []).filter((u) => kept.has(u))); } }
+  for (let again = true; again;) {      // what a Note that stays uses, stays (and so does what that uses)
+    again = false;
+    for (const n of take) {
+      if (names.includes(n)) continue;
+      if ([...kept].some(([k, uses]) => !take.has(k) && uses.includes(n))) { take.delete(n); again = true; }
+    }
+  }
+  return [...take].sort();
 }
 
 // The paths that must be open for `name` to show (its parents, wherever it is in the tree)

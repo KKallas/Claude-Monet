@@ -19,7 +19,7 @@ import { sideEdge } from './side.js';
 import { createTimeline, played, poseAt, valueAt } from './timeline.js';
 import { videoWriter, canWrite } from './video.js';
 import { createLights } from './lights.js';
-import { noteTree, pathsTo } from './tree.js';
+import { noteTree, pathsTo, letGoWith } from './tree.js';
 import { found as foundNotes, noteStates, prune, query, sift } from './find.js';
 import { remote } from './remote.js';
 import { createTerminal } from './terminal.js';
@@ -2444,7 +2444,7 @@ function renderSide() {
       : n.kind === 'assembly' ? 'an assembly: Notes put together' : n.changed ? 'changed since the last save' : 'saved';
     const apart = depth === 0 && t !== tree.main && tree.main;      // another design: it can be a project of its own
     return `<div class="item twig ${n.name === S.note ? 'sel' : ''} ${q.on && !t.hit ? 'way' : ''}" data-note="${esc(n.name)}" style="padding-left:${8 + depth * 14}px" title="${q.on && !t.hit ? 'on the way to what is found' : tip}">
-      <span class="twist" ${kids && !q.on ? `data-twig="${esc(t.path)}"` : ''}>${kids ? (open ? '▾' : '▸') : ''}</span><span class="dot ${state(n)}"></span><span class="grow">${esc(n.name)}${n.kind === 'assembly' ? ' <small>assembly</small>' : ''}${depth === 0 && t === tree.main ? ` <small class="main">${tree.named ? 'main' : 'main?'}</small>` : ''}${t.hits ? ` <small class="hits" title="checks of this Note that match">${t.hits} check${t.hits === 1 ? '' : 's'}</small>` : ''}</span>${apart && !q.on ? `<button class="x" data-apart="${esc(n.name)}" title="make a project of ${esc(n.name)}: it, what it uses, their checks and builds (this project stays as it is)">⇱</button>` : ''}</div>`
+      <span class="twist" ${kids && !q.on ? `data-twig="${esc(t.path)}"` : ''}>${kids ? (open ? '▾' : '▸') : ''}</span><span class="dot ${state(n)}"></span><span class="grow">${esc(n.name)}${n.kind === 'assembly' ? ' <small>assembly</small>' : ''}${depth === 0 && t === tree.main ? ` <small class="main">${tree.named ? 'main' : 'main?'}</small>` : ''}${t.hits ? ` <small class="hits" title="checks of this Note that match">${t.hits} check${t.hits === 1 ? '' : 's'}</small>` : ''}</span>${apart && !q.on ? `<button class="x" data-letgo="${esc(n.name)}" title="let go of ${esc(n.name)}: out of the way, not built, not in the versions saved after this (the ones before keep it)">⤓</button><button class="x" data-apart="${esc(n.name)}" title="make a project of ${esc(n.name)}: it, what it uses, their checks and builds (this project stays as it is)">⇱</button>` : ''}</div>`
       + (open ? t.children.map((c) => row(c, depth + 1)).join('') : '');
   };
   const parts = [];
@@ -2452,8 +2452,15 @@ function renderSide() {
     parts.push(row(tree.main, 0));
     if (!tree.named && !q.on) parts.push(`<div class="item muted guess"><span>no Note named <b>${esc(S.project.replace(/-/g, '_'))}</b>, as the project is: this is the biggest design. Make each design a project of its own (⇱)</span></div>`);
   }
-  if (tree.others.length) parts.push(`<div class="twig-head">${tree.main ? 'Other designs' : 'Notes'}</div>`, ...tree.others.map((t) => row(t, 0)));
+  if (tree.others.length) parts.push(`<div class="twig-head">${tree.main ? 'Other designs' : 'Notes'}${tree.main && !q.on ? `<button class="x" data-letgo="${esc(tree.others.map((t) => t.name).join(' '))}" title="let go of every other design: only ${esc(tree.main.name)} and what it uses stay">let go of all</button>` : ''}</div>`, ...tree.others.map((t) => row(t, 0)));
   if (tree.shared.length) parts.push('<div class="twig-head">Shared</div>', `<div class="item muted shared" title="helper modules: imported by Notes, never built on their own">${tree.shared.map(esc).join(' · ')}</div>`);
+  // the designs let go of: folded away, each with what brings it back
+  if (tree.gone.length) {
+    const open = q.on || twigs.has('@gone');
+    parts.push(`<div class="twig-head gone" ${q.on ? '' : 'data-twig="@gone"'} title="designs you went through and let go of: not built, not saved; the versions from before keep them">${open ? '▾' : '▸'} Let go <small>${tree.gone.length}</small></div>`);
+    if (open) parts.push(...tree.gone.map((name) => `<div class="item twig gone ${name === S.note ? 'sel' : ''}" data-note="${esc(name)}" title="let go of: not built, not in the versions saved after it">
+      <span class="twist"></span><span class="dot"></span><span class="grow">${esc(name)}</span><button class="x" data-bringback="${esc(name)}" title="bring ${esc(name)} back, with what it uses: built and saved again">↺</button></div>`));
+  }
   $('#notes').innerHTML = parts.join('') || `<div class="item muted">${!S.proj ? 'no project open' : q.on ? (kept.key ? `no Note and no check matches “${esc(q.text)}”` : 'looking through the checks…') : 'no parts yet: ask your agent for one'}</div>`;
   $('#versions').innerHTML = [...(S.proj?.versions ?? [])].reverse().map((v) => {
     const mine = v.notes[S.note]?.v === v.n;
@@ -2504,6 +2511,15 @@ window.addEventListener('keydown', (e) => {
   $('#find').select();
 });
 $('#notes').onclick = async (e) => {
+  const go = e.target.closest('[data-letgo]'), back = e.target.closest('[data-bringback]');
+  if (go) {
+    const names = go.dataset.letgo.split(' '), all = letGoWith(S.proj?.notes, names), more = all.filter((n) => !names.includes(n));
+    const what = names.length === 1 ? names[0] : `${names.length} designs`;
+    if (!(await ask(`Let go of ${what}${more.length ? `, with what only ${names.length === 1 ? 'it uses' : 'they use'} (${more.join(', ')})` : ''}? ${all.length === 1 ? 'It is' : 'They are'} put out of the way: not built, and not in the versions saved after this. The versions before keep ${all.length === 1 ? 'it' : 'them'}, the files stay in the folder, and ↺ under Let go brings ${all.length === 1 ? 'it' : 'one'} back.`, { yes: 'Let go' }))) return;
+    act(() => api(`/p/${S.project}/let-go`, 'PUT', { notes: all, let_go: true }));
+    return;
+  }
+  if (back) { act(() => api(`/p/${S.project}/let-go`, 'PUT', { notes: [back.dataset.bringback], let_go: false })); return; }
   const ap = e.target.closest('[data-apart]');
   if (ap) {
     const note = ap.dataset.apart;
@@ -2579,7 +2595,7 @@ async function openNow(project, note, late) {
   S.rev = S.proj.rev;
   const names = S.proj.notes.map((n) => n.name);
   // a project opens on its main (the Note named as the project, or the biggest design), where there is one
-  S.note = names.includes(note) ? note : (S.proj.main?.note ?? S.proj.notes.find((n) => n.kind === 'assembly')?.name ?? S.proj.notes.find((n) => n.kind === 'note')?.name ?? names[0] ?? null);
+  S.note = names.includes(note) ? note : (S.proj.main?.note ?? S.proj.notes.find((n) => n.kind === 'assembly' && !n.let_go)?.name ?? S.proj.notes.find((n) => n.kind === 'note' && !n.let_go)?.name ?? names[0] ?? null);
   if (!sharing) history.replaceState(null, '', `#${project}${S.note ? '/' + S.note : ''}`);
   $('#projectName').textContent = project;
   if (changedNote) {

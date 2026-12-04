@@ -301,7 +301,7 @@ successful save: the history is theirs.
 
 - `GET {base}/w/KEY/agent` lists the tools as JSON.
 - What only the person can do, logged in at their canvas: change or remove a check, acknowledge a load check,
-  delete a Note. The agent key does not open those.
+  delete a Note, let go of a design or bring one back. The agent key does not open those.
 - Source: {version()["source"]} ({version()["license"]}).
 """
 
@@ -761,6 +761,15 @@ def create_app(storage: str | Path, data: str | Path | None = None, max_users: i
         """The project's GitHub repository (owner/name): where the share page's notes are opened as issues."""
         return {"repository": ws.project(request.path_params["project"]).set_repository(body.get("repository"))}
 
+    def put_let_go(request, ws, body):
+        """Designs the person went through and let go of ({notes, let_go: true}), or brought back (let_go: false): not
+        built, not waited for by a save, not in the versions after it. The person's door only: a save that waits for
+        no Note and none of its checks is theirs to ask for."""
+        p = ws.project(request.path_params["project"])
+        got = p.set_let_go(body.get("notes") or [], body.get("let_go", True) is not False)
+        store.log(type="let-go", user=request.state.owner["username"], project=p.name, notes=got["let_go"], who=request.state.me["username"])
+        return got
+
     def shared(fn, page_too=False):
         """The share door: /s/<token>/…, for anyone who has the link (GitHub only to write a note). It opens one study of one
         project, as built and played, and nothing else: no source, no check, no other Note, nothing to change."""
@@ -1205,6 +1214,7 @@ def create_app(storage: str | Path, data: str | Path | None = None, max_users: i
         Route("/w/{wid}/api/p/{project}/studies/{study}", api(put_study), methods=["PUT", "DELETE"]),
         Route("/w/{wid}/api/p/{project}/studies/{study}/share", api(share_study), methods=["GET", "POST", "DELETE"]),
         Route("/w/{wid}/api/p/{project}/repository", api(put_repository), methods=["PUT"]),
+        Route("/w/{wid}/api/p/{project}/let-go", api(put_let_go), methods=["PUT"]),
         Route(n + "/pose", api(pose), methods=["POST"]),
         Route(n + "/checks", api(add_check), methods=["POST"]),
         Route(n + "/checks/{check}", api(put_check), methods=["PUT", "DELETE"]),

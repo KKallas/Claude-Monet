@@ -176,6 +176,14 @@ says it is a guess. The person makes a project of another design with one click 
 `Workspace.project_of`): it takes that Note, everything it uses, their checks, current builds and
 animations, and leaves the old project as it was.
 
+**Designs let go.** The ones you went through and the main no longer uses are let go (⤓ on one, or
+*let go of all* over *Other designs*), with whatever only they use: they fold away under *Let go*,
+are not built, and a save neither waits for them nor checks them, so the versions after it do not
+have them; the versions before still do, and the files stay in the draft and the folder. ↺ brings
+one back with what it uses. It is the person's alone (`Project.set_let_go`, monet.json `let_go`): a
+save that waits for no Note is no agent's to ask for, and a folder's `monet.json` never sets it. A
+Note a kept one comes to use again is back by that alone.
+
 ```python
 GROUND = "rails"
 JOINTS = {

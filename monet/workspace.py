@@ -743,6 +743,76 @@ class Project:
             self.touch()
             return looks
 
+    # ---- designs let go ----------------------------------------------------------
+    def _uses(self, sources: dict | None = None, parsed: dict | None = None) -> dict:
+        """What each file uses: the files it imports and the Notes its PLACED puts at its snap points (read, never run)."""
+        sources = sources if sources is not None else {n: self.read(n) for n in self.files()}
+        out = {}
+        for name, src in sources.items():
+            d = (parsed or {}).get(name) or notes.parse(src)
+            placed = (d.get("placed") or {}) if d["is_note"] else {}
+            got = notes.imports(src) | {p.get("note") for p in placed.values() if isinstance(p, dict)}
+            out[name] = got & (set(sources) - {name})
+        return out
+
+    def _let_go(self, uses: dict) -> set:
+        """The files let go of (monet.json `let_go`) that nothing kept reaches: by its uses, or by what its last build
+        read. One that a kept Note has come to use again is back by that alone, so a version is never without it."""
+        listed = set(self.settings.get("let_go") or []) & set(uses)
+        reach = {n: set(u) | ({f[:-3] for f in ((self.cached(n) or {}).get("deps") or {}) if DEP.match(f)} & set(uses)) - {n}
+                 for n, u in uses.items()}
+        seen, todo = set(), [n for n in uses if n not in listed]
+        while todo:
+            n = todo.pop()
+            if n not in seen:
+                seen.add(n)
+                todo.extend(reach.get(n, ()))
+        return listed - seen
+
+    def let_go(self) -> list[str]:
+        return sorted(self._let_go(self._uses()))
+
+    def set_let_go(self, names, gone: bool = True) -> dict:
+        """The person lets go of designs they went through (gone) or brings them back. The person's door only: a Note let
+        go is not built, saving does not wait for it and its checks, and the versions saved after it do not have it (the
+        ones before keep it; its file stays in the draft and in the folder). Refused while a Note that is kept uses one;
+        what one brought back uses comes back with it."""
+        names = {str(n) for n in names or []}
+        with self.lock:
+            uses = self._uses()
+            unknown = sorted(names - set(uses))
+            if not names or unknown:
+                raise Problem(f"no Note {', '.join(map(repr, unknown))} in {self.name}" if unknown else "name the Notes to let go of or bring back", 404 if unknown else 400)
+            now = self._let_go(uses)
+            if gone:
+                after = now | names
+                held = {n: sorted(k for k in uses if k not in after and n in uses[k]) for n in sorted(names)}
+                held = {n: by for n, by in held.items() if by}
+                if held:
+                    raise Problem("; ".join(f"{n} is used by {', '.join(by)}" for n, by in held.items())
+                                  + ": let go of those with it, or keep it", 409)
+            else:
+                back, todo = set(), list(names)
+                while todo:
+                    n = todo.pop()
+                    if n not in back:
+                        back.add(n)
+                        todo.extend(u for u in uses.get(n, ()) if u in now)
+                after = now - back
+            settings = self.settings
+            if after:
+                settings["let_go"] = sorted(after)
+            else:
+                settings.pop("let_go", None)
+            (self.dir / "monet.json").write_text(json.dumps(settings, indent=1) + "\n")
+            self.touch()
+            return {"let_go": sorted(after)}
+
+    def _versioned(self, gone: set) -> list[Path]:
+        """The files a version keeps of the draft: every Note and module with its checks, but none let go, and the settings."""
+        return ([f for f in self.dir.glob("*.py") if f.stem not in gone] + [f for f in self.dir.glob("*.checks.json") if f.name[:-12] not in gone]
+                + [self.dir / "monet.json"])
+
     def set_repository(self, repository) -> str | None:
         """The project's GitHub repository, owner/name (or None): where notes left on a shared study are opened as
         issues, by the one who leaves them. A setting, kept in monet.json; nothing here talks to GitHub."""
@@ -902,7 +972,9 @@ class Project:
                         did.append("the repository")
                 except Problem as e:
                     say.append(str(e))
-                say += [f"{k}: not a setting Monet keeps" for k in doc if k not in ("printer", "material", "looks", "animations", "studies", "repository")]
+                if sorted(doc.get("let_go") or []) != sorted(now.get("let_go") or []):
+                    say.append("let_go: which designs are let go is the person's, in the canvas: left as it is here")
+                say += [f"{k}: not a setting Monet keeps" for k in doc if k not in ("printer", "material", "looks", "animations", "studies", "repository", "let_go")]
             elif (m := re.fullmatch(rf"({_NOTE})\.checks\.json", name)) and isinstance(doc, dict) and isinstance(doc.get("checks"), list):
                 note = m.group(1)
                 if note not in self.files():
@@ -1468,9 +1540,10 @@ class Project:
         """Nothing is saved on red: every Note must be built for its source as it is and pass its checks. Then the
         whole project is one version."""
         with self.lock:
-            names = self.note_names()
+            gone = set(self.let_go())      # designs the person let go of: not waited for, not in this version
+            names = [n for n in self.note_names() if n not in gone]
             if not names:
-                raise Problem("there is no Note to save yet")
+                raise Problem("there is no Note to save yet" + (" that is not let go" if gone else ""))
             reports = {n: self.report(n) for n in names}
             waiting = {n: r["waiting"] for n, r in reports.items() if r.get("waiting")}
             if waiting:
@@ -1483,7 +1556,7 @@ class Project:
                        for n, r in red.items()}
                 return {"saved": False, "red": why, "message": "nothing is saved on red: fix the geometry (never the checks), then save again"}
             head = self.head()
-            if head and not self.status_changed(head):
+            if head and not self.status_changed(head, gone):
                 return {"saved": True, "version": head["n"], "changed": [], "unchanged": True,
                         "message": "nothing has changed since this version: no new one was made"}
             n = (head["n"] + 1) if head else 1
@@ -1491,7 +1564,7 @@ class Project:
             vdir = self.vdir / f".saving-{n:04d}"
             shutil.rmtree(vdir, ignore_errors=True)
             vdir.mkdir(parents=True)
-            for f in list(self.dir.glob("*.py")) + list(self.dir.glob("*.checks.json")) + [self.dir / "monet.json", self.dir / BRIEF]:
+            for f in self._versioned(gone) + [self.dir / BRIEF]:
                 if f.exists():
                     shutil.copy2(f, vdir / f.name)
             for d in self.doc_paths():      # the docs as they were, in their folders
@@ -1523,10 +1596,10 @@ class Project:
             self.touch()
             return {"saved": True, "version": n, "changed": changed, "message": meta["message"]}
 
-    def status_changed(self, head: dict) -> bool:
+    def status_changed(self, head: dict, gone: set | None = None) -> bool:
         """Whether any file a version keeps differs from that version (so a save asked for twice is one save)."""
         src = self._vpath(head["n"])
-        now = {f.name: f.read_bytes() for f in list(self.dir.glob("*.py")) + list(self.dir.glob("*.checks.json")) + [self.dir / "monet.json"] if f.exists()}
+        now = {f.name: f.read_bytes() for f in self._versioned(set(self.let_go()) if gone is None else gone) if f.exists()}
         then = {f.name: f.read_bytes() for f in list(src.glob("*.py")) + list(src.glob("*.checks.json")) + [src / "monet.json"] if f.exists()}
         return now != then
 
@@ -1675,13 +1748,15 @@ class Project:
                 "seconds": (times.get(name) or {}).get("seconds"),      # of its last good build, on the agent's computer
             })
         # what each one uses: the files it imports, and the Notes its PLACED puts at its snap points (read, never run)
+        uses = self._uses(sources, parsed)
+        gone = self._let_go(uses)
         for row in rows:
-            name = row["name"]
-            placed = parsed[name].get("placed") or {} if name in note_names else {}
-            got = notes.imports(sources[name]) | {p.get("note") for p in placed.values() if isinstance(p, dict)}
-            row["uses"] = sorted(got & (set(sources) - {name}))
+            row["uses"] = sorted(uses[row["name"]])
+            if row["name"] in gone:
+                row["let_go"] = True      # a design the person let go of: not built, not saved, apart in the tree
         return {"project": self.name, "rev": self.rev, "printer": self.settings.get("printer"), "material": self.settings.get("material"),
                 "looks": self.settings.get("looks", {}), "repository": self.settings.get("repository"),
                 "animations": self.animations(), "studies": self.studies(),
-                "version": head["n"] if head else None, "notes": rows, "main": main_of(rows, self.name),
+                "version": head["n"] if head else None, "notes": rows,
+                "main": main_of([r for r in rows if not r.get("let_go")], self.name),
                 "brief": self.brief_row()}      # PROJECT.md: None until one is written

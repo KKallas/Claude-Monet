@@ -401,3 +401,45 @@ def test_a_motion_study_keeps_its_camera_section_and_parts_and_is_checked(ws):
     kept = p.keep({"monet.json": json.dumps({"studies": {"from the folder": {"of": "rod_foot", "length": 30}}})})
     assert kept["set"] == ["the study from the folder"] and "from the folder" in p.studies()
     assert p.set_study("tool lock", None).get("tool lock") is None
+
+
+def test_designs_let_go_are_not_waited_for_or_saved_and_come_back(ws):
+    """The person lets go of designs the main no longer uses: they stay in the draft, apart, not built and not waited
+    for by a save; the versions after leave them out, the one before keeps them. Brought back, what one uses comes
+    with it; one a kept Note comes to use again is back by that alone."""
+    p = ws.create_project("letgo", "mg400_rakis")
+    with pytest.raises(Problem, match="rakis_common is used by .*l_bracket.*keep it"):
+        p.set_let_go(["rakis_common"])
+    with pytest.raises(Problem, match="mg400_mesh is used by mg400"):
+        p.set_let_go(["mg400_mesh"])
+    with pytest.raises(Problem):
+        p.set_let_go(["nothing"])
+    assert p.save("all of it")["saved"]
+    assert p.set_let_go(["mg400", "mg400_mesh", "mg400_blocks"]) == {"let_go": ["mg400", "mg400_blocks", "mg400_mesh"]}
+    st = p.status()
+    assert {n["name"] for n in st["notes"] if n.get("let_go")} == {"mg400", "mg400_blocks", "mg400_mesh"}
+    assert st["main"] == {"note": "rakis", "named": False}
+    blocks = p.read("mg400_blocks")
+    p.write("mg400_blocks", blocks + "\nraise RuntimeError('half done')\n", agent=True)      # left half done: never built
+    assert p.report("mg400_blocks")["state"] == "stale"
+    second = p.save("without the robot")
+    assert second["saved"] and second["version"] == 2
+    meta = p.versions()[-1]
+    assert not set(meta["notes"]) & {"mg400", "mg400_blocks"} and "rakis" in meta["notes"]
+    assert not (p.vdir / "0002" / "mg400_blocks.py").exists() and not (p.vdir / "0002" / "mg400.checks.json").exists()
+    assert (p.vdir / "0001" / "mg400_blocks.py").exists()      # the version before keeps it
+    assert p.save("again")["unchanged"]
+    # a folder never lets go of anything, nor brings one back: that is the person's
+    got = p.keep({"monet.json": json.dumps({**p.settings, "let_go": []})})
+    assert "the person's" in got["left"]["monet.json"][0] and p.let_go() == ["mg400", "mg400_blocks", "mg400_mesh"]
+    assert p.keep({"monet.json": json.dumps(p.settings)})["left"] == {}
+    # brought back, with what it uses
+    assert p.set_let_go(["mg400"], gone=False) == {"let_go": ["mg400_blocks"]}
+    with pytest.raises(Problem, match="name the Notes"):
+        p.set_let_go([], gone=False)
+    # a kept file that uses one brings it back by that alone: a version is never without what it uses
+    p.write("uses_blocks", "import mg400_blocks\n", agent=True)
+    assert p.let_go() == [] and not any(n.get("let_go") for n in p.status()["notes"])
+    assert not p.save("uses it")["saved"]      # and so it is waited for again
+    p.delete("uses_blocks")
+    assert p.let_go() == ["mg400_blocks"]

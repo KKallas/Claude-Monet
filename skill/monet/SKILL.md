@@ -267,6 +267,17 @@ depends on how it was made, and `status(project)` says it either way: build what
 Either way it is a project of its own: give it its own folder (`~/monet/<new project>`, `monet.py
 pull`, `git init`), never the folder of the one it came from. Its main is the Note named as it is.
 
+## Designs let go
+
+The person lets go of a design they went through and do not use any more, in the canvas (the tree's
+**Let go**); you cannot, and you cannot bring one back. In `status(project)` such a row has
+`let_go: true`: it is **not built** (`monet.py build` skips it), a `save` does not wait for it or its
+checks, and the versions saved after it do not have it (the ones before still do). Its file stays in
+the folder: do not delete it, and do not work on it unless the person brings it back. If a Note you
+keep starts using one (an import, a `PLACED`), it is back by that alone, and built and waited for again;
+`let_go` in `monet.json` is the person's, and `keep` leaves it as the server has it. Asked to clean a
+project up, say which designs the main does not use and ask the person to let them go.
+
 ## The loop
 
 Follow this for every change. Each step exists because skipping it has burned someone.

@@ -171,7 +171,8 @@ def build(project: str, notes=None, exports=(), version=None) -> dict:
     got = call("sources", project=project, version=version or 0)
     if notes is None:
         rows = call("status", project=project)["notes"]
-        notes = [n["name"] for n in rows if n.get("kind") != "module" and (version or n.get("state") in ("stale", "unbuilt"))]
+        # a design the person let go of is not built (it waits as it is, until they bring it back)
+        notes = [n["name"] for n in rows if n.get("kind") != "module" and not n.get("let_go") and (version or n.get("state") in ("stale", "unbuilt"))]
     if not notes:
         return {}
     # a folder of its own: the server's files, nothing else (the user's own folder may differ)
@@ -214,7 +215,7 @@ def build(project: str, notes=None, exports=(), version=None) -> dict:
 
 def summary(project: str) -> None:
     """Where the project stands now, as status(project) has it: what is built, and what still waits for a build."""
-    rows = [n for n in call("status", project=project)["notes"] if n.get("kind") != "module"]
+    rows = [n for n in call("status", project=project)["notes"] if n.get("kind") != "module" and not n.get("let_go")]
     built = [n["name"] for n in rows if n.get("state") == "built"]
     error = [n["name"] for n in rows if n.get("state") == "error"]
     waiting = [n["name"] for n in rows if n.get("state") in ("stale", "unbuilt")]
@@ -229,7 +230,7 @@ def build_all(project: str, notes=None, exports=(), version=None) -> dict:
     if version is None:
         head = (call("versions", project=project)["versions"] or [{}])[-1].get("version")
         waiting = [n["name"] for n in call("status", project=project)["notes"]
-                   if n.get("saved") and call("load_check", project=project, note=n["name"])["status"] == "waiting"]
+                   if n.get("saved") and not n.get("let_go") and call("load_check", project=project, note=n["name"])["status"] == "waiting"]
         if head and waiting:
             for name, a in build(project, waiting, (), head).items():
                 print(f"  {name} v{head}: load check {(a.get('load_check') or {}).get('status', a.get('error'))}", file=sys.stderr)

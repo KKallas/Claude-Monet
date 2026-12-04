@@ -46,3 +46,13 @@ test('no main: every top design is listed', () => {
   assert.equal(t.main, null);
   assert.ok(t.others.length >= 3);
 });
+
+test('designs let go of are apart, and letting one go takes only what nothing kept uses', async () => {
+  const { letGoWith } = await import('../canvas/tree.js');
+  const t = noteTree([...rows.filter((r) => r.name !== 'loose'), { name: 'loose', kind: 'note', uses: [], let_go: true }], { note: 'orb', named: true });
+  assert.deepEqual(t.gone, ['loose']);
+  assert.ok(!t.others.some((x) => x.name === 'loose'));
+  assert.deepEqual(letGoWith(rows, ['cube']), ['caps', 'cube']);      // frame stays: orb uses it
+  assert.deepEqual(letGoWith(rows, ['cube', 'orb']), ['caps', 'cosmos', 'cube', 'frame', 'orb', 'skin']);
+  assert.deepEqual(letGoWith(rows, ['a']), ['a', 'b']);      // a loop goes together: nothing outside it uses either
+});
