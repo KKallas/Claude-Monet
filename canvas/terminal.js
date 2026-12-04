@@ -10,6 +10,13 @@
 // (dropped on the panel, a picture pasted, or picked with Attach) goes the same way to Monet local, which keeps it in the
 // project's folder (attachments/) and pastes its path into what runs, as a terminal does with a file dropped on it. What is typed here is the person; the agent it starts reaches Monet through the agent's door,
 // like any other.
+//
+// Whether the agent works, asks the person something, or is done and waits for them (Kaspar, 2026-12-04, as Adam
+// Designer has it): a band over the terminal, the panel's frame and the tabs' lamps in its colour, and the Terminal
+// button in the header, the panel open or not. Monet local says it on a line of its own that only listens (run: watch),
+// dialled once this browser has reached Monet local; the words are agentstate.js.
+
+import { AGENTS, bandOf, urgent } from './agentstate.js';
 
 const KEEP = 'monet.local', PORTS = [47821, 47822, 47823, 47824],      // where Monet local listens: the first that was free (local.py)
    NAMES = { log: 'Activity', claude: 'Claude Code', codex: 'Codex', shell: 'Shell' };
@@ -48,13 +55,17 @@ export function createTerminal(view, button, hooks) {
       <button data-term="key" title="another agent key: the line with the old one in it stops working, for you and for anyone who got hold of it" hidden>New key</button>
       <button data-term="end" title="end what runs here (it keeps running when this panel is only closed)" hidden>End</button>
       <button data-term="close" title="close the panel: what runs in it runs on">×</button></div>
+    <div class="term-band" role="status" hidden><b></b><span></span></div>
     <div class="term-body"><div class="term-x"></div><div class="term-help" hidden></div></div>`;
   view.append(root);
   const $ = (q) => root.querySelector(q);
   const enc = new TextEncoder();
   let term = null, fit = null, ws = null, run = 'log', about = null, greeted = false, over = false, h = 320, again = 0, font = 14;
   let settling = 0;      // the letters' size changing: the panel is fitted to them once they settle (redraw)
-  try { h = Number(localStorage.getItem('monet.term.h')) || h; run = localStorage.getItem('monet.term.run') || run; font = Number(localStorage.getItem('monet.term.font')) || font; } catch { /* defaults */ }
+  let told = null, oldLocal = false, ear = null, earAgain = 0, earTries = 0;      // the watch line: what Monet local says of the agents
+  let met = false;      // this browser has reached Monet local: only then is it listened to with the panel closed
+  try { h = Number(localStorage.getItem('monet.term.h')) || h; run = localStorage.getItem('monet.term.run') || run; font = Number(localStorage.getItem('monet.term.font')) || font; met = !!localStorage.getItem('monet.term.met'); } catch { /* defaults */ }
+  let agent = AGENTS.includes(run) ? run : 'claude';      // whose state the band shows: the agent's tab in view, else the one seen last
   const FONTS = [10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28];
   /** The letters a size bigger or smaller (or as kept): what fits in the panel follows, and what runs is told. */
   function letters(step = 0) {
@@ -99,8 +110,10 @@ export function createTerminal(view, button, hooks) {
   }
 
   function tabs() {
-    const can = about?.runs ?? ['claude', 'codex', 'shell'], live = new Set(about?.running ?? []);
-    $('.term-tabs').innerHTML = ['log', ...can].map((n) => `<button data-run="${n}" class="${n === run ? 'on' : ''}" title="${n === 'log' ? 'what Monet local is doing on your computer: the same lines it says in your own terminal' : `${NAMES[n]} in the project's folder on this computer`}">${NAMES[n]}${live.has(n) ? ' <i>●</i>' : ''}</button>`).join('');
+    const agents = told?.agents ?? {};
+    const can = about?.runs ?? ['claude', 'codex', 'shell'], live = new Set([...(about?.running ?? []), ...AGENTS.filter((n) => (agents[n]?.state ?? 'off') !== 'off')]);
+    const lamp = (n) => (agents[n]?.state && agents[n].state !== 'off' ? ` data-state="${agents[n].state}"` : '');
+    $('.term-tabs').innerHTML = ['log', ...can].map((n) => `<button data-run="${n}" class="${n === run ? 'on' : ''}" title="${n === 'log' ? 'what Monet local is doing on your computer: the same lines it says in your own terminal' : `${NAMES[n]} in the project's folder on this computer`}">${NAMES[n]}${live.has(n) ? ` <i${lamp(n)}>●</i>` : ''}</button>`).join('');
     $('.term-where').textContent = about ? `${about.project} · ${about.folder}` : '';
     $('.term-where').classList.toggle('warn', !!about && !!hooks.project() && about.project !== hooks.project());
     $('.term-where').title = about && hooks.project() && about.project !== hooks.project() ? `Monet local works on ${about.project}; the canvas shows ${hooks.project()}` : '';
@@ -150,6 +163,65 @@ as of ${esc(ago(b.at))}${old ? ' (it is new after a reply of Claude Code in this
     }).join('');
   }
 
+  // -- whether the agent works, asks or is done: Monet local's watch line, the band, the frame, the button --
+  function listen() {
+    clearTimeout(earAgain);
+    if (!met || ear) return;
+    const ports = [...new Set([pair.port, ...PORTS])], port = ports[earTries % ports.length];
+    const s = new WebSocket(`ws://127.0.0.1:${port}`);
+    ear = s;
+    let greeted = false;
+    s.onopen = () => s.send(JSON.stringify({ token: pair.token, run: 'watch' }));
+    s.onmessage = (e) => {
+      let m;
+      try { m = JSON.parse(e.data); } catch { return; }
+      if (m.t === 'hello') { greeted = true; earTries = 0; oldLocal = m.run !== 'watch'; }
+      else if (m.t === 'agents') { told = { agents: m.agents ?? {} }; drawState(); }
+    };
+    s.onclose = () => {
+      if (ear !== s) return;
+      ear = null;
+      if (told) { told = null; drawState(); }      // what it said last is not so for ever
+      if (!greeted) earTries++;
+      // a Monet local from before this says nothing here: asked again now and then, in case a newer one is started
+      earAgain = setTimeout(listen, oldLocal ? 30_000 : greeted ? 1500 : earTries % PORTS.length ? 300 : 10_000);
+    };
+  }
+  /** The main line has just reached Monet local on this port: listen there now, if not already. */
+  function found(port) {
+    if (!met) { met = true; try { localStorage.setItem('monet.term.met', '1'); } catch { /* this visit only */ } }
+    if (told || ear?.readyState === WebSocket.OPEN) return;
+    const s = ear; ear = null; s?.close();
+    pair.port = port; earTries = 0; oldLocal = false;
+    listen();
+  }
+
+  let drawn = '', lamps = '';
+  /** Drawn when Monet local says something new, and once a second for the time that runs. */
+  function drawState() {
+    const now = Date.now() / 1000, agents = told?.agents ?? {};
+    const most = urgent(agents);
+    if (most) button.dataset.state = most; else delete button.dataset.state;
+    button.title = BUTTON + (most ? ` · ${most === 'asks' ? 'your agent needs your answer' : most === 'done' ? 'your agent is done: your turn' : 'your agent is working'}` : '');
+    const lit = AGENTS.map((n) => agents[n]?.state ?? '').join();
+    if (lit !== lamps) { lamps = lit; tabs(); }
+    const band = bandOf(agents[agent], now), el = $('.term-band');
+    el.hidden = !told;
+    root.dataset.state = band?.state ?? '';
+    const next = `${agent} ${band?.state} ${!!told}`;
+    if (next !== drawn) {
+      drawn = next;
+      el.className = `term-band ${band?.state ?? ''}`;
+      el.firstElementChild.textContent = band ? `${band.mark ? `${band.mark} ` : ''}${band.words}` : `${NAMES[agent]} is not running`;
+      el.title = band?.state === 'done' ? 'a key typed in it, and it is Ready again' : '';
+    }
+    const small = band?.small ?? '';
+    if (el.lastElementChild.textContent !== small) el.lastElementChild.textContent = small;
+  }
+  const BUTTON = button.title;
+  setInterval(drawState, 1000);
+  listen();
+
   function hangUp() {
     clearTimeout(again);
     const old = ws;
@@ -175,6 +247,7 @@ as of ${esc(ago(b.at))}${old ? ' (it is new after a reply of Claude Code in this
         if (m.run === null) { tabs(); return help('none'); }
         greeted = true;
         if (pair.port !== port) { pair.port = port; try { localStorage.setItem(KEEP, JSON.stringify(pair)); } catch { /* not kept */ } }
+        found(port);
         tryPort = 0;
         help(null);
         term.reset();
@@ -270,7 +343,7 @@ as of ${esc(ago(b.at))}${old ? ' (it is new after a reply of Claude Code in this
   root.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.run) { run = b.dataset.run; try { localStorage.setItem('monet.term.run', run); } catch { /* not kept */ } about = about && { ...about, run: undefined }; dial(); }
+    if (b.dataset.run) { run = b.dataset.run; if (AGENTS.includes(run)) { agent = run; drawState(); } try { localStorage.setItem('monet.term.run', run); } catch { /* not kept */ } about = about && { ...about, run: undefined }; dial(); }
     else if (b.dataset.term === 'close') show(false);
     else if (b.dataset.term === 'end' && ws && greeted) ws.send(JSON.stringify({ t: 'end' }));
     else if (b.dataset.term === 'attach') $('.term-file').click();

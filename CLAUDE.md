@@ -165,6 +165,16 @@ wrong:
   with Attach: sent on the 127.0.0.1 line (`{t: file}`), kept by Monet local in the folder's `attachments/` by a safe name
   of its own (`Local.attach`), and the path pasted into what runs as a bracketed paste, as a terminal does with a dropped
   file. Never through the server. The terminal's letters have a size of their own (A−/A+, kept in the browser).
+- **Whether the agent works, asks or is done** (Kaspar, 2026-12-04: borrowed from Adam Designer's Step 21.6): a band over
+  the terminal (WORKING blue and striped, NEEDS YOUR ANSWER amber and pulsing, DONE, YOUR TURN green, Ready), the panel's
+  frame and the tabs' lamps in its colour, and the header's Terminal button, the panel open or not. Monet local reads it
+  from what the programs say themselves (`Agent` in local.py): the terminal title's spinner (Claude Code ◐ ◑ / ✳, Codex
+  braille / *Action Required*, asked for with `-c tui.terminal_title`) and, for Claude Code, hooks given for the run
+  beside the person's own (`settings()`: one word a line to a run folder in `~/.cache/monet`). A key typed after *done*
+  is *ready*; Esc is *ready* (who stopped it knows); nothing typed yet is starting up, never *done*. The page hears it on
+  a line of its own that only listens (`run: watch`, `{t: agents}`), dialled once this browser has reached Monet local
+  (`monet.term.met`); the words are `canvas/agentstate.js`. Tests: `tests/test_local.py` plays the titles and hooks of
+  real runs (Claude Code 2.1.332, Codex 0.137) into `Agent`.
 - **The plan's usage over the terminal** (Kaspar, 2026-11-14): Session, Week and a model's week (Fable) as bars in the
   Terminal panel's bar. `skill/monet/scripts/usage.py` reads only what Claude Code knows on that computer: the
   `rate_limits` its status line is given (Monet local starts `claude --settings` with usage.py as the status line,

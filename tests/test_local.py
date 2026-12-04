@@ -144,7 +144,7 @@ def test_a_server_that_says_no_is_said_once_and_nothing_is_lost(tmp_path):
 
 @pytest.fixture
 async def running(tmp_path, monkeypatch):
-    monkeypatch.setattr(local, "runs", lambda: {"shell": ["/bin/sh"], "codex": ["no-such-program-here"]})
+    monkeypatch.setattr(local, "runs", lambda told=None: {"shell": ["/bin/sh"], "codex": ["no-such-program-here"]})
     it = local.Local(Server(), "p", tmp_path, "the-token-of-this-computer", 0)
     async with websockets.serve(it.serve, "127.0.0.1", 0, origins=it.origins()) as server:
         yield it, f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
@@ -260,7 +260,7 @@ def test_the_tokens_it_answers_its_own_and_those_a_canvas_made(tmp_path, monkeyp
 
 
 async def test_a_page_with_a_token_the_canvas_made_gets_in(tmp_path, monkeypatch):
-    monkeypatch.setattr(local, "runs", lambda: {"shell": ["/bin/sh"]})
+    monkeypatch.setattr(local, "runs", lambda told=None: {"shell": ["/bin/sh"]})
     # nothing said before: the Activity tab would send it all, and this client, which hangs up without reading, would
     # wait ten seconds for its goodbye behind those lines (twice: that was 20 of this suite's seconds; a browser reads)
     monkeypatch.setattr(local, "LOG", [])
@@ -477,3 +477,137 @@ def test_the_terminal_runs_as_the_person_with_their_own_path():
     assert env["HOME"] == "/Users/k" and env["GH_CONFIG_DIR"] == "/Users/k/.gh"
     it = local.Local(Server(), "p", Path("."), "t", 0)
     assert it.env()["MONET_PROJECT"] == "p" and here not in it.env()["PATH"].split(":")
+
+
+# ---- whether the agent works, asks or is done (local.Agent; Adam Designer's docs/21 §3a, its tests ported) ----
+def play(name: str, steps: list) -> list:
+    """The titles, hooks and keys of real runs (Claude Code 2.1.332, Codex 0.137, 2026-11-30) played into an Agent on a
+    clock of its own: steps are (seconds after the last, what, value); the state after each. A name ending in ! has had
+    nothing written to it yet."""
+    clock, timers = [100.0], []
+
+    class Timer:
+        def __init__(self, at, fn):
+            self.at, self.fn, self.off = at, fn, False
+
+        def cancel(self):
+            self.off = True
+
+    def later(d, fn):
+        timers.append(Timer(clock[0] + d, fn))
+        return timers[-1]
+    a = local.Agent(name.strip("!"), lambda: None, later, lambda: clock[0])
+    a.begin()
+    if not name.endswith("!"):
+        a.typed(b"hi")
+    out = []
+    for dt, what, v in steps:
+        end = clock[0] + dt
+        for t in sorted(timers, key=lambda t: t.at):
+            if not t.off and t.at <= end:
+                clock[0], t.off = t.at, True
+                t.fn()
+        clock[0] = end
+        if what == "title":
+            a.heard(f"\x1b]0;{v}\x07".encode())
+        elif what == "raw":
+            a.heard(v.encode())
+        elif what == "key":
+            a.typed(v.encode())
+        elif what == "hook":
+            a.word(v)
+        out.append(a.state)
+    return out
+
+
+def test_claude_code_a_turn_a_permission_answered_done_a_key():
+    assert play("claude", [
+        (1, "title", "✳ Claude Code"), (5, "key", "hi\r"), (0.6, "title", "◐ Claude Code"), (0.1, "hook", "turn"), (0.9, "title", "◑ Claude Code"),
+        (0.3, "title", "✳ Claude Code"), (0.1, "hook", "asks"), (6, "hook", "waits"), (1, "key", "\x1b[B"), (1, "key", "\r"),
+        (0.1, "title", "◐ x"), (1, "hook", "stop"), (0.1, "title", "✳ x"), (1, "", ""), (60, "key", "\x1b[I"), (1, "key", "a"),
+    ]) == ["ready", "ready", "works", "works", "works", "works", "asks", "asks", "asks", "asks", "works", "works", "works", "done", "done", "ready"]
+
+
+def test_claude_code_a_background_agent_keeps_it_working_and_a_one_frame_end_is_not_done():
+    assert play("claude", [(1, "title", "◐ x"), (1, "hook", "stop"), (0.4, "title", "◑ x"), (1, "title", "✳ x"), (0.01, "title", "◐ x"),
+                           (0.4, "", ""), (0.5, "title", "✳ x"), (0.6, "", "")]) == ["works"] * 7 + ["done"]
+
+
+def test_claude_code_stopped_with_esc_is_ready_who_stopped_it_knows():
+    assert play("claude", [(1, "title", "◐ x"), (6, "key", "\x1b"), (0.1, "title", "✳ x"), (1, "", "")])[-1] == "ready"
+    assert play("claude", [(1, "title", "◐ x"), (1, "title", "✳ x"), (0.1, "hook", "asks"), (5, "key", "\x1b"), (9, "", "")])[-2:] == ["ready", "ready"]
+
+
+def test_claude_code_what_was_let_through_asked_nothing_what_stands_unanswered_does():
+    assert play("claude", [(1, "title", "◐ x"), (0.1, "hook", "asks"), (0.9, "title", "◑ x"), (1, "title", "✳ x"), (0.1, "hook", "stop"),
+                           (1, "", "")]) == ["works"] * 5 + ["done"]
+    assert play("claude", [(1, "title", "◐ x"), (0.1, "hook", "asks"), (6, "hook", "waits"), (1, "title", "◑ x"), (1, "key", "\r")]) \
+        == ["works", "works", "asks", "asks", "works"]
+
+
+def test_claude_code_a_title_cut_in_two_and_one_that_says_nothing_known_leaves_it_to_the_hooks():
+    assert play("claude", [(1, "raw", "text\x1b]0;◐ a lo"), (0.1, "raw", "ng one\x07more"), (1, "raw", "\x1b"), (0, "raw", "]0;✳ x\x1b\\"),
+                           (1, "", "")]) == ["ready", "works", "works", "works", "done"]
+    assert play("claude", [(1, "title", "claude"), (1, "hook", "turn"), (1, "hook", "asks"), (1, "key", "\r"), (9, "hook", "stop"),
+                           (1, "", "")]) == ["ready", "works", "asks", "works", "works", "done"]
+
+
+def test_codex_by_its_title_alone_and_starting_up_is_no_turn():
+    assert play("codex", [(1, "title", "monet"), (1, "title", "⠏ monet"), (3, "title", "[ ! ] Action Required | monet"),
+                          (1, "title", "[ . ] Action Required | monet"), (1, "key", "y"), (0.1, "title", "⠇ monet"), (3, "title", "monet"),
+                          (1, "", ""), (1, "key", "h")]) == ["ready", "works", "asks", "asks", "asks", "works", "works", "done", "ready"]
+    assert play("codex", [(1, "title", "⠏ monet"), (4, "key", "\x1b"), (0.1, "title", "monet"), (1, "", "")])[-1] == "ready"
+    assert play("codex!", [(1, "key", "\r"), (1, "title", "⠏ monet"), (2, "title", "monet"), (1, "", ""), (1, "key", "hi"), (1, "title", "⠏ monet"),
+                           (2, "title", "monet"), (1, "", "")]) == ["ready", "works", "works", "ready", "ready", "works", "works", "done"]
+
+
+def test_claude_code_is_given_hooks_for_the_run_beside_the_persons_own(tmp_path, monkeypatch):
+    monkeypatch.setattr(local.Path, "home", lambda: tmp_path)
+    given = json.loads(local.settings(tmp_path / "run")[1])
+    assert "usage.py" in given["statusLine"]["command"]
+    assert set(given["hooks"]) == {"UserPromptSubmit", "PermissionRequest", "Notification", "Stop"}
+    assert str(tmp_path / "run" / "events") in given["hooks"]["Stop"][0]["hooks"][0]["command"]
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / "settings.json").write_text(json.dumps({"statusLine": {"type": "command", "command": "mine"}}))
+    given = json.loads(local.settings(tmp_path / "run")[1])
+    assert "statusLine" not in given and "Stop" in given["hooks"]      # their status line stays theirs; the hooks still say
+    assert local.settings(None) == []
+
+
+async def test_a_page_that_listens_is_told_how_the_agents_are_now_and_at_every_change(running, tmp_path):
+    it, url = running
+    it.told = tmp_path / "run"
+    it.told.mkdir()
+    async with websockets.connect(url, origin="https://monet.example") as ws:
+        await ws.send(json.dumps({"token": "the-token-of-this-computer", "run": "watch"}))
+        assert json.loads(await ws.recv())["run"] == "watch"
+        assert json.loads(await ws.recv())["agents"]["claude"]["state"] == "off"
+        it.agents["claude"].begin()
+        assert json.loads(await ws.recv())["agents"]["claude"]["state"] == "ready"
+        it.agents["claude"].typed(b"make the foot wider\r")      # the person asked it something
+        (it.told / "events").write_text("turn\n")      # what a hook wrote
+        it.look()
+        assert json.loads(await ws.recv())["agents"]["claude"]["state"] == "works"
+        it.look()      # read once
+        (it.told / "stop.json").write_text(json.dumps({"background_tasks": [{"type": "shell", "status": "running"}]}))
+        with (it.told / "events").open("a") as f:
+            f.write("stop\n")
+        it.look()
+        async with asyncio.timeout(5):      # still for SETTLE, then done, with what it left running said
+            while (said := json.loads(await ws.recv())["agents"]["claude"])["state"] != "done":
+                pass
+        assert said["behind"] == 1
+    async with asyncio.timeout(5):      # the page went: it is told nothing more
+        while it.ears:
+            await asyncio.sleep(0.01)
+
+
+def test_the_words_over_the_terminal():
+    """canvas/agentstate.js: the band's words and what the Terminal button shows; in node."""
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node on this machine")
+    done = subprocess.run([node, "--test", str(ROOT / "tests/agentstate.test.mjs")], capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stdout[-2000:]

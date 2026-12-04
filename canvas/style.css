@@ -498,6 +498,34 @@ small.hits, .fold .hits { color: var(--accent); }
 .card .body > [hidden], aside .body > [hidden], aside .item[hidden] { display: none !important; }
 .check.editing { padding-left: 8px; box-shadow: inset 2px 0 var(--accent); }
 .check.editing .line { margin-top: 6px; }
+/* whether the agent works, asks or is done (terminal.js drawState, agentstate.js; as Adam Designer's): a band over the
+   terminal, the panel's frame and the tabs' lamps in its colour, and the Terminal button in the header */
+.term-band { position: relative; flex: none; display: flex; align-items: center; gap: 12px; height: 28px; padding: 0 12px; overflow: hidden; background: #08130f; border-bottom: 1px solid rgba(93, 255, 155, .2); color: #5b8a72; font-size: 12px; white-space: nowrap; }
+.term-band[hidden] { display: none; }
+.term-band b, .term-band span { position: relative; }
+.term-band span { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.term-band.works, .term-band.asks, .term-band.done { font-size: 13px; }
+.term-band.works b, .term-band.asks b, .term-band.done b { font-weight: 800; letter-spacing: .06em; }
+.term-band.works { color: #fff; background: #1c5fae; }
+.term-band.works::before { content: ''; position: absolute; inset: 0 0 0 -40px; background: repeating-linear-gradient(115deg, transparent 0 14px, rgba(255, 255, 255, .16) 14px 28px); animation: term-move .9s linear infinite; }
+.term-band.asks { color: #221600; background: #ffb020; animation: term-ask 1s ease-in-out infinite; }
+.term-band.done { color: #04220a; background: #4fd06a; }
+@keyframes term-move { to { transform: translateX(30.9px); } }
+@keyframes term-ask { 50% { background: #8f6410; color: #fff; } }
+@keyframes term-blink { 50% { opacity: .35; } }
+.term::after { content: ''; position: absolute; inset: 0; z-index: 4; border: 3px solid transparent; pointer-events: none; }
+.term[data-state="works"]::after { border-color: #2f86e6; }
+.term[data-state="done"]::after { border-color: #4fd06a; }
+.term[data-state="asks"]::after { border-color: #ffb020; animation: term-blink 1s ease-in-out infinite; }
+.term-tabs i[data-state="works"] { color: #4da3ff; }
+.term-tabs i[data-state="asks"] { color: #ffb020; animation: term-blink 1s ease-in-out infinite; }
+.term-tabs i[data-state="done"] { color: #4fd06a; }
+.term-tabs i[data-state="ready"] { color: #5b8a72; }
+#termBtn[data-state="works"] { color: #fff; border-color: #2f86e6; background: repeating-linear-gradient(115deg, #1c5fae 0 8px, #3a7dcb 8px 16px) 0 0 / 17.65px 100%; animation: term-slide .9s linear infinite; }
+#termBtn[data-state="asks"] { color: #221600; border-color: #ffb020; background: #ffb020; animation: term-ask 1s ease-in-out infinite; }
+#termBtn[data-state="done"] { color: #04220a; border-color: #4fd06a; background: #4fd06a; }
+@keyframes term-slide { to { background-position: 17.65px 0; } }
+@media (prefers-reduced-motion: reduce) { .term-band, .term-band::before, .term::after, .term-tabs i, #termBtn { animation: none !important; } }
 /* the Claude plan's usage over the terminal (terminal.js plan(), from Monet local's usage.py) */
 .term-usage { display: flex; gap: 12px; margin-right: 6px; font-size: 11px; color: #8dffb8; white-space: nowrap; }
 .term-usage:empty { display: none; }

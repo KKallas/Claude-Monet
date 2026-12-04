@@ -24,7 +24,8 @@ It does four things, for one project in one folder:
    running one of a short list (claude, codex, a shell) as the person, with their PATH and logins (gh, git), Claude
    Code with Claude in Chrome (--chrome). The server is not in between and never sees it. Over it go
    also the bars of the Claude plan's usage (session, week, a model's week: scripts/usage.py, from what Claude Code
-   knows on this computer; Claude Code is started with it as its status line).
+   knows on this computer; Claude Code is started with it as its status line), and whether the agent works, asks the
+   person something or is done (Agent: from its terminal title, and Claude Code's hooks given to it for the run).
 
 3. **The brief, and how long.** PROJECT.md (the project in words: what it is, where its repository and issues are,
    what is done, what comes next) is kept in step with the server like a Note. With `--for=90m` or `--for=2h` the
@@ -52,6 +53,7 @@ import shutil
 import signal
 import struct
 import sys
+import tempfile
 import termios
 import time
 import urllib.parse
@@ -71,6 +73,7 @@ KEEP = 256_000          # bytes of a terminal's output kept, for a page that com
 ATTACH = "attachments"  # where what the person gives the agent in the Terminal panel is put (a screenshot, a drawing, a PDF)
 MAX_ATTACH = 30_000_000     # bytes of one such file
 CONFIG = Path(os.environ.get("MONET_CONFIG") or Path.home() / ".config" / "monet")
+CACHE = Path(os.environ.get("MONET_CACHE") or Path.home() / ".cache" / "monet")      # as usage.py has it
 
 
 def script():
@@ -417,10 +420,11 @@ class Sync:
 
 
 # ---- the terminal ----------------------------------------------------------------------------------------------
-def runs() -> dict:
-    """What a terminal may run, by name. The page picks a name: this list is the whole of what it can start."""
+def runs(told: Path | None = None) -> dict:
+    """What a terminal may run, by name. The page picks a name: this list is the whole of what it can start. Codex is
+    asked to put its spinner in the terminal's title, which is how it is known to work (Agent)."""
     shell = os.environ.get("SHELL") or "/bin/sh"
-    return {"claude": ["claude", *chrome(), *status_line()], "codex": ["codex"], "shell": [shell, "-l"]}
+    return {"claude": ["claude", *chrome(), *settings(told)], "codex": ["codex", "-c", 'tui.terminal_title=["spinner","project"]'], "shell": [shell, "-l"]}
 
 
 _chrome: list = []
@@ -452,6 +456,25 @@ def status_line() -> list:
     return ["--settings", json.dumps({"statusLine": {"type": "command", "command": f"{shlex.quote(sys.executable)} {shlex.quote(str(HERE / 'usage.py'))}"}})]
 
 
+def settings(told: Path | None) -> list:
+    """What Claude Code is given for this run, as one --settings: usage.py as its status line (status_line), and the few
+    hooks that say what its title does not: a question is open, a turn began or ended, commands left running. They
+    write one word a line to `told`/events (Local.look reads them); they run beside the person's own hooks."""
+    line = status_line()
+    given = json.loads(line[1]) if line else {}
+    if told:
+        import shlex
+        q = lambda name: shlex.quote(str(told / name))  # noqa: E731
+        word = lambda w: [{"type": "command", "command": f"cat > /dev/null; echo {w} >> {q('events')}", "timeout": 5}]  # noqa: E731
+        whole = f"cat > {q('stop.json')}.$$ && mv {q('stop.json')}.$$ {q('stop.json')}; echo stop >> {q('events')}"
+        given["hooks"] = {"UserPromptSubmit": [{"hooks": word("turn")}],
+                          "PermissionRequest": [{"hooks": word("asks")}],
+                          "Notification": [{"matcher": "permission_prompt|elicitation_dialog", "hooks": word("waits")},
+                                           {"matcher": "idle_prompt", "hooks": word("idle")}],
+                          "Stop": [{"hooks": [{"type": "command", "command": whole, "timeout": 5}]}]}
+    return ["--settings", json.dumps(given)] if given else []
+
+
 def own_env(environ=None) -> dict:
     """The environment this was started in, without what `uv run` put in it for this script: its environment's bin
     first on PATH (and VIRTUAL_ENV). What the person's terminal had is what their agent and shell get."""
@@ -478,6 +501,141 @@ def usage():
     return module
 
 
+# ---- whether the agent works, asks or is done (Adam Designer's docs/21 §3a, ported) --------------------------------
+TITLE = re.compile(rb"\x1b\][02];([^\x07\x1b]*)(?:\x07|\x1b\\)")
+# what xterm.js sends by itself, which nobody typed: focus, the mouse, answers about the terminal
+UNTYPED = re.compile(rb"\x1b\[[IO]|\x1b\[<[0-9;]+[Mm]|\x1b\[M...|\x1b\[[?>]?[0-9;]*[cRn]|\x1b\[\?[0-9;]*\$?[yu]|\x1b\][0-9]+;[^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\", re.S)
+MOVES = re.compile(rb"(?:\x1b[\[O][0-9;]*[A-Za-z~])+")      # the arrows: moving in a question does not answer it
+SPIN = set("◐◑◒◓◴◵◶◷") | {chr(c) for c in range(0x2801, 0x2900)}
+SETTLE = 0.5            # seconds a program is still before it is said to be done: a spinner that only blinked is not
+
+
+class Agent:
+    """Whether what runs in a terminal works, asks the person something, or is done and waits for them: from its title,
+    and for Claude Code from its hooks (`word`). Both put a spinner in their title while they work (Claude Code ◐ ◑, ✳
+    when not; Codex a braille one) and take it away, also when stopped with Esc, which no hook says. Codex says
+    *Action Required* there; Claude Code's hooks say it asks. States: off, ready, works, asks, done."""
+
+    def __init__(self, name: str, changed, later, now=time.time):
+        self.name, self.changed, self.later, self.now = name, changed, later, now
+        self.state, self.since, self.behind = "off", 0.0, 0
+        self.tail, self.spins, self.asking, self.forced = b"", None, False, False      # spins: None until a title says something known
+        self.worked, self.escaped, self.asked, self.waiting = False, 0.0, 0.0, None
+        self.spoken = False      # something was written to it: what it did before is starting up, not a turn that is done
+
+    def begin(self) -> None:
+        if self.waiting:
+            self.waiting.cancel()
+        self.__init__(self.name, self.changed, self.later, self.now)
+        self.put("ready")
+
+    def put(self, state: str) -> None:
+        if state == self.state:
+            return
+        self.state, self.since = state, self.now()
+        self.changed()
+
+    def heard(self, data: bytes) -> None:
+        """What the program wrote: its titles, also one cut in two between reads."""
+        text = self.tail + data
+        end = 0
+        for m in TITLE.finditer(text):
+            end = m.end()
+            self.title(m.group(1).decode("utf-8", "replace"))
+        rest = text[end:]
+        start = rest.rfind(b"\x1b]")
+        self.tail = rest[start:][:2048] if start >= 0 else (b"\x1b" if rest.endswith(b"\x1b") else b"")
+
+    def title(self, title: str) -> None:
+        first = title[:1]
+        if first in SPIN:
+            # it goes on working: nothing is asked any more, or never was (a hook asks first, and it is let through)
+            if not self.spins:
+                self.asking = self.forced = False
+            elif self.asking and not self.forced and self.now() - self.asked > 0.7:
+                self.asking = False
+            self.spins, self.worked = True, True
+        elif self.name == "codex":
+            if self.spins is None and "Action Required" not in title:
+                return
+            self.spins, self.asking = False, "Action Required" in title
+        elif first == "✳":
+            self.spins = False
+        else:
+            return
+        self.look()
+
+    def word(self, word: str, behind: int = 0) -> None:
+        """What Claude Code's hooks say: turn, asks, waits, idle, stop."""
+        if self.state == "off":
+            return
+        if word == "turn":
+            self.asking = self.forced = False
+            self.worked, self.behind = True, 0
+            if self.spins is None:
+                return self.put("works")
+        elif word == "asks":
+            self.asking, self.asked = True, self.now()
+        elif word == "waits":      # it has stood there unanswered for a while: so it does, whatever the title says
+            self.asking = self.forced = True
+        elif word == "idle":
+            self.asking = self.forced = False
+        elif word == "stop":
+            self.asking = self.forced = False
+            if behind != self.behind:
+                self.behind = behind
+                self.changed()
+        self.look(still=word in ("stop", "idle"))
+
+    def typed(self, data: bytes) -> None:
+        """What the person typed: a key after *done* is *ready* (seen); Esc stops it, and who stopped it knows."""
+        data = UNTYPED.sub(b"", data)
+        if not data or self.state == "off":
+            return
+        esc = data in (b"\x1b", b"\x03", b"\x1b\x1b", b"\x1b[27u")
+        if esc:
+            self.escaped = self.now()
+        elif not MOVES.fullmatch(data) and any(b > 32 and b != 127 for b in data):
+            self.spoken = True
+        if self.state == "done" or (esc and self.state == "asks"):
+            self.worked = self.asking = self.forced = False
+            self.put("ready")
+        elif self.forced and not MOVES.fullmatch(data):
+            self.forced = False
+            self.look()
+        elif self.spins is None and self.state == "asks" and not MOVES.fullmatch(data):
+            self.asking = False
+            self.put("works")
+
+    def look(self, still: bool = False) -> None:
+        if self.waiting:
+            self.waiting.cancel()
+            self.waiting = None
+        if self.forced or (self.asking and not self.spins):
+            self.put("asks")
+        elif self.spins or (self.spins is None and self.state == "works" and not still):
+            self.put("works")
+        elif self.state in ("works", "asks"):
+            self.waiting = self.later(SETTLE, self.ended_turn)
+
+    def ended_turn(self) -> None:
+        self.waiting = None
+        if self.state not in ("works", "asks"):
+            return
+        stopped = self.now() - self.escaped < 2      # by the person, who knows
+        self.put("done" if self.worked and self.spoken and not stopped else "ready")
+        self.worked = False
+
+    def off(self) -> None:
+        if self.waiting:
+            self.waiting.cancel()
+            self.waiting = None
+        self.put("off")
+
+    def said(self) -> dict:
+        return {"state": self.state, "since": round(self.since, 1), **({"behind": self.behind} if self.behind and self.state in ("done", "ready") else {})}
+
+
 class Session:
     """One program in a terminal of its own. It lives on when the page goes (a reload, a closed lid) and is found
     again by its name; what it wrote meanwhile is kept, up to KEEP bytes."""
@@ -486,10 +644,10 @@ class Session:
     # fork of this one, which has threads (a build runs in one)
     OWN = "import fcntl, os, sys, termios; os.setsid(); fcntl.ioctl(0, termios.TIOCSCTTY, 0); os.execvp(sys.argv[1], sys.argv[1:])"
 
-    def __init__(self, name: str, argv: list, folder: Path, env: dict, cols: int, rows: int, loop):
+    def __init__(self, name: str, argv: list, folder: Path, env: dict, cols: int, rows: int, loop, agent: Agent | None = None):
         import pty
         import subprocess
-        self.name, self.loop, self.kept, self.clients, self.code = name, loop, bytearray(), set(), None
+        self.name, self.loop, self.kept, self.clients, self.code, self.agent = name, loop, bytearray(), set(), None, agent
         self.fd, slave = pty.openpty()
         self.resize(cols, rows)
         try:
@@ -498,6 +656,8 @@ class Session:
             os.close(slave)
         self.pid = self.proc.pid
         os.set_blocking(self.fd, False)
+        if agent:
+            agent.begin()
         loop.add_reader(self.fd, self.read)
 
     def resize(self, cols: int, rows: int) -> None:
@@ -515,12 +675,16 @@ class Session:
             data = b""
         if not data:
             return self.ended()
+        if self.agent:
+            self.agent.heard(data)
         self.kept += data
         del self.kept[:-KEEP]
         for q in self.clients:
             q.put_nowait(data)
 
     def write(self, data: bytes) -> None:
+        if self.agent:
+            self.agent.typed(data)
         try:
             os.write(self.fd, data)
         except OSError:
@@ -529,6 +693,8 @@ class Session:
     def ended(self) -> None:
         if self.code is not None:
             return
+        if self.agent:
+            self.agent.off()
         self.loop.remove_reader(self.fd)
         os.close(self.fd)
         try:
@@ -557,6 +723,11 @@ class Local:
         self.sessions: dict = {}
         self.poked = asyncio.Event()
         self.usage, self.watchers, self.plan = {}, set(), usage()      # the plan's usage, the pages told of it
+        # whether each agent works, asks or is done: said to every page that listens (run: watch), at every change
+        self.told: Path | None = None      # where Claude Code's hooks write, for this run
+        self.read_to, self.ears = 0, set()
+        later = lambda d, fn: asyncio.get_running_loop().call_later(d, fn)  # noqa: E731
+        self.agents = {n: Agent(n, self.tell, later) for n in ("claude", "codex")}
         u = urllib.parse.urlsplit(ms.URL)
         self.origin = f"{u.scheme}://{u.netloc}"
 
@@ -610,6 +781,59 @@ class Local:
                 await asyncio.to_thread(self.sync.step)
             await asyncio.sleep(1)
 
+    def about_agents(self) -> str:
+        return json.dumps({"t": "agents", "agents": {n: a.said() for n, a in self.agents.items()}})
+
+    def tell(self) -> None:
+        text = self.about_agents()
+        for q in self.ears:
+            q.put_nowait(text)
+
+    def look(self) -> None:
+        """What Claude Code's hooks wrote since the last look."""
+        try:
+            with (self.told / "events").open() as f:
+                f.seek(self.read_to)
+                words = f.read()
+        except (OSError, TypeError):
+            return
+        whole = words[:words.rfind("\n") + 1]
+        self.read_to += len(whole.encode())
+        for word in whole.split():
+            behind = 0
+            if word == "stop":      # commands it left running in the background
+                try:
+                    tasks = json.loads((self.told / "stop.json").read_text()).get("background_tasks") or []
+                    behind = sum(1 for t in tasks if isinstance(t, dict) and t.get("status") == "running" and t.get("type") == "shell")
+                except (OSError, ValueError, AttributeError):
+                    pass
+            self.agents["claude"].word(word, behind)
+
+    async def hear_agents(self) -> None:
+        while True:
+            self.look()
+            await asyncio.sleep(0.2)
+
+    async def listen(self, ws, about: dict) -> None:
+        """A page that shows whether the agents work, ask or are done (the band, the panel's frame, the Terminal
+        button), its panel open or not: what is so now, and again at every change. It sends nothing."""
+        q: asyncio.Queue = asyncio.Queue()
+        await ws.send(json.dumps({**about, "run": "watch"}))
+        q.put_nowait(self.about_agents())
+        self.ears.add(q)
+
+        async def out():
+            while True:
+                await ws.send(await q.get())
+
+        tasks = [asyncio.create_task(out()), asyncio.create_task(ws.wait_closed())]
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            self.ears.discard(q)
+            for t in tasks:
+                t.cancel()
+
     async def tell_usage(self, ws) -> None:
         """The plan's usage, to one page: what is known now, and again whenever it changes."""
         q: asyncio.Queue = asyncio.Queue()
@@ -632,12 +856,14 @@ class Local:
             ok = False
         if not ok:
             return await ws.close(4003, "not this computer's token")
-        can = [name for name, argv in runs().items() if shutil.which(argv[0])]
+        can = [name for name, argv in runs(self.told).items() if shutil.which(argv[0])]
         name = str(hello.get("run") or "")
         about = {"t": "hello", "project": self.project, "folder": str(self.folder).replace(str(Path.home()), "~", 1), "host": self.ms._host(),
                  "runs": can, "running": [n for n, s in self.sessions.items() if s.code is None]}
         if name == "log":
             return await self.log(ws, about)
+        if name == "watch":
+            return await self.listen(ws, about)
         if name not in can:
             await ws.send(json.dumps({**about, "run": None}))
             return await ws.close(1000, "nothing asked for that this computer has")
@@ -645,7 +871,7 @@ class Local:
         s = self.sessions.get(name)
         fresh = s is None or s.code is not None
         if fresh:
-            s = self.sessions[name] = Session(name, runs()[name], self.folder, self.env(), cols, rows, asyncio.get_running_loop())
+            s = self.sessions[name] = Session(name, runs(self.told)[name], self.folder, self.env(), cols, rows, asyncio.get_running_loop(), self.agents.get(name))
             say(f"terminal: {name} started in {about['folder']}")
         else:
             s.resize(cols, rows)
@@ -763,11 +989,16 @@ class Local:
                 say(f"the terminal of your canvas: open this once in the browser you use Monet in\n\n    {self.origin}/#local={self.port}.{self.token}\n")
             if self.until:
                 say(f"this sitting ends at {time.strftime('%H:%M', time.localtime(self.until))}: the agent is told (MONET_UNTIL) and leaves {BRIEF} up to date before then")
+            CACHE.mkdir(parents=True, exist_ok=True)
+            self.told = Path(tempfile.mkdtemp(prefix="run-", dir=CACHE))
+            hearing = asyncio.create_task(self.hear_agents())
             try:
                 await self.watch()
             finally:
+                hearing.cancel()
                 for s in self.sessions.values():
                     s.stop()
+                shutil.rmtree(self.told, ignore_errors=True)
 
 
 def tokens(more: str = "") -> list:
