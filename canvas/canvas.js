@@ -7,7 +7,9 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { angle, closest } from './measure.js';
-import { MATERIALS, STYLES, createLook } from './look.js';
+import { STYLES, PLAIN, createLook } from './look.js';
+import { hashOf, watchErrors } from './surface.js';
+import { createMaterials, ownColour, MATERIAL_RE } from './materials.js';
 import { EDITING, basis, createSketcher, describe as curveWords, frameOf, outline, strokes } from './sketch.js';
 import { lengthOf } from './sketch2d.js';
 import { IDENTITY, apply, bodyOf, drivers, frames as poseFrames, handle, solve as reachFor, span, tipAt, values as jointValues } from './motion.js';
@@ -49,7 +51,7 @@ const BASE = new THREE.Color('#b9c2d6'), PICK = new THREE.Color('#ffd23f'), CLAS
 // an assembly: every part in a colour of its own, quiet enough that a tag or a pointed-at face still stands out
 const PARTS = ['#8fa8d6', '#d6a58f', '#9cc7a4', '#c9a3d0', '#d4c58a', '#8fc7cf', '#d49aa8', '#a9b0e0', '#b8cf94', '#e0b48a', '#9fb8b0', '#c7b1a0'];
 
-let terminal = null, docs = null, share = null;      // terminal.js, docs.js and share.js, made further down
+let terminal = null, docs = null, share = null, mats = null;      // terminal.js, docs.js, share.js and materials.js, made further down
 async function api(path, method = 'GET', body) {
   const file = body instanceof Blob;      // an archive goes as it is, anything else as JSON
   const r = await fetch(root + path, { method, headers: body ? { 'content-type': file ? 'application/zip' : 'application/json' } : {}, body: file ? body : body ? JSON.stringify(body) : undefined });
@@ -73,7 +75,7 @@ function curveOf(id) {
 
 // what is on screen
 const S = { state: null, project: null, proj: null, note: null, data: null, faces: [], parts: [], edges: [], points: [], hotPart: null, hidden: new Set(),
-  room: 'part', lastPart: null, lastAssembly: null, sketchName: '', sketchRole: '',
+  room: 'part', over: null, lastPart: null, lastAssembly: null, sketchName: '', sketchRole: '',
   mode: 'face', sel: nothing(), boxTool: false, measuring: false, inspect: null, point: null, hot: null, tagSel: null, rev: null, compare: null, message: '', saveResult: null,
   // Motion: the joints moved by hand and their values, free parts dragged somewhere, what that hits, the joint being made or changed
   pose: {}, freePose: {}, clash: [], edit: null, hotJoint: null, playing: null,
@@ -261,12 +263,25 @@ function lookOf(part) {
   const looks = S.proj?.looks ?? {}, name = S.parts.length > 1 ? S.parts[part]?.name : S.note;
   // a part of an instance put at a snap point (glass_stack_1/glass_3) looks as its Note does (glass)
   const spec = looks[name] ?? looks[String(name ?? '').split('/').pop().replace(/_\d+$/, '')] ?? {};
-  // none set: as what it is made of looks (the engineering material's profile says which look), else printed PLA
+  // the part's one material: chosen here (Look), else what the report says it is made of (its Note's MATERIAL,
+  // MATERIALS, the project's), else printed PLA; drawn by that material's shader (Materials room, surface.js)
+  const all = S.proj?.materials ?? {};
   const made = S.parts.length > 1 ? partFact(name)?.material : S.data?.report?.material?.name;
-  const own = S.proj?.profiles?.materials?.[made]?.look;
-  const kind = MATERIALS[spec.material] ? spec.material : MATERIALS[own] ? own : 'pla';
-  return { material: kind, color: spec.color || MATERIALS[kind].color, name };
+  const kind = all[spec.material] ? spec.material : all[made] ? made : all[S.proj?.material] ? S.proj.material : 'pla';
+  let shader = all[kind]?.files?.['shader.glsl'] || PLAIN;
+  if (brokenShaders.has(hashOf(shader))) shader = PLAIN;      // it does not compile: drawn plain (the Materials room says why)
+  return { material: kind, chosen: spec.color || null, color: spec.color || ownColour(shader), shader, name, label: all[kind]?.name ?? kind };
 }
+// the shaders that did not compile on this page, by hashOf(code): their parts are drawn plain until the code changes
+const brokenShaders = new Map();
+watchErrors(renderer, (key, lines) => {
+  if (brokenShaders.has(key)) return;
+  brokenShaders.set(key, lines);
+  const name = Object.entries(S.proj?.materials ?? {}).find(([, m]) => hashOf(m.files?.['shader.glsl'] ?? '') === key)?.[0];
+  notice(`the material ${name ?? ''} does not compile: drawn plain (the Materials room shows why)`);
+  mats?.broken(key, lines);
+  setTimeout(dress, 0);
+});
 // what the report says of a part of the assembly, by its name: its material and grams, or that it is a keep-out
 let factsOf = { data: null, by: new Map() };
 function partFact(name) {
@@ -286,7 +301,7 @@ function dress() {
     const keep = isKeepout(one.userData.part);
     for (const o of one.children) {
       if (o.userData.cap || o.userData.neon) continue;
-      if (o.isMesh) { o.material.dispose(); o.material = keep ? keepoutMaterial() : look.material(lookOf(one.userData.part)); o.userData.keepout = keep; }
+      if (o.isMesh) { o.material.dispose(); o.material = keep ? keepoutMaterial() : look.material((({ shader, chosen }) => ({ shader, color: chosen }))(lookOf(one.userData.part))); o.userData.keepout = keep; }
       else if (o.userData.edges && keep) { o.material.color.set(0xfff1a0); o.material.opacity = 0.18; o.material.transparent = true; }
       else if (o.userData.edges) { o.material.color.set(edge.color); o.material.opacity = edge.opacity; o.material.transparent = edge.opacity < 1; }
       else if (o.userData.dots) o.material.color.set(edge.color);
@@ -555,7 +570,7 @@ function styleAll() {
       const fade = S.compare?.mode === 'fade' ? (key === 'a' ? 1 - S.compare.mix : S.compare.mix) : 1;
       const see = key === 'part' ? (S.see[S.parts[o.userData.part]?.name] ?? 1) : 1;      // see-through in a study
       const opacity = key === 'part' ? (xray ? 0.25 : 1) * (m.userData.opacity ?? 1) * see : fade;      // a clear material keeps its own
-      m.transparent = opacity < 1; m.opacity = opacity; m.depthWrite = opacity >= 1;
+      m.transparent = opacity < 1 || !!m.userData.clear; m.opacity = opacity; m.depthWrite = opacity >= 1 && !m.userData.clear;      // clear: its shader says how much
       m.side = key === 'part' && sectionOn && !xray ? THREE.FrontSide : THREE.DoubleSide;   // the inside is the cap's to draw
       m.needsUpdate = true;
     });
@@ -1139,7 +1154,7 @@ const label = $('#dim'), spot = new THREE.Vector3();
 // (how they move: joints) -----------------------------------------------------------------------------------------
 const kindOf = (name) => S.proj?.notes.find((n) => n.name === name)?.kind;
 function roomBar() {
-  const shown = S.docs ? 'docs' : S.room;      // Docs lies over the room it was opened from, which stays as it was
+  const shown = S.over ?? S.room;      // Docs and Materials lie over the room they were opened from, which stays as it was
   document.body.dataset.room = shown;
   syncCamera();
   document.querySelectorAll('[data-room]').forEach((b) => b.classList.toggle('on', b.dataset.room === shown));
@@ -1180,8 +1195,9 @@ async function goRoom(room) {
   if (!S.proj) return;
   // Docs: the project's words and scripts (docs.js). It lies over the room it was opened from: the poll's open() of a
   // Note changed meanwhile goes on under it, and leaving it goes back there
-  if (room === 'docs') { S.docs = true; stopPlaying(); roomBar(); return docs.show(); }
-  if (S.docs) { S.docs = false; roomBar(); if (room === S.room) return; }
+  // Materials lies over it the same way (materials.js)
+  if (room === 'docs' || room === 'materials') { S.over = room; stopPlaying(); roomBar(); return room === 'docs' ? docs.show() : mats.show(); }
+  if (S.over) { S.over = null; roomBar(); if (room === S.room) return; }
   if (room === 'sketch') {
     if (S.room === 'sketch') return;
     if (kindOf(S.note) !== 'note') {      // a sketch is drawn on a part: go to one first
@@ -2665,7 +2681,8 @@ async function openNow(project, note, late) {
   }
   busy(); arriving();
   styleAll(); paint(); showTag(); renderPanel(true); showLast(); assemblyBar(); showSnaps(); showGhosts(); syncLights(); showTimeline();
-  if (S.docs) docs.poll();      // the Docs room over it: the list, and the open file if it changed and nothing is unsaved
+  if (S.over === 'docs') docs.poll();      // the Docs room over it: the list, and the open file if it changed and nothing is unsaved
+  if (S.over === 'materials') mats.poll();      // the Materials room: the same
   if (other && moving()) timeline.settle();      // back in Motion: posed and lit as the timeline stands, not as built
 }
 
@@ -2739,6 +2756,7 @@ function massRows(r, mats) {
     out.push(fact([[...by.map(([k, g]) => `${materialName(k, mats)} ${grams(g)}`), bought > 0.5 ? `bought ${grams(bought)}` : ''].filter(Boolean).join(' · '), '']));
     if (r.mass.unknown?.length) out.push(fact([`no mass for ${r.mass.unknown.join(', ')}: give ${r.mass.unknown.length > 1 ? 'them' : 'it'} MASS`, 'warn']));
   } else if (r.measure?.mass_g != null) out.push(row('mass', esc(grams(r.measure.mass_g))));
+  else if (r.material?.name && r.material.density == null) out.push(row('mass', 'none'), fact(['its material has no density yet: give the Note MASS for one', 'warn']));
   if (r.pieces?.length) {
     out.push(row('printed in', `${r.pieces.length} pieces`));
     for (const q of r.pieces) out.push(fact([`${q.name}: ${q.size.map((v) => Math.round(v * 10) / 10).join(' × ')} mm · ${Math.round(q.volume_cm3 * 10) / 10} cm³`, '']));
@@ -2880,12 +2898,13 @@ function renderPanel(force) {
     const first = lookOf(S.parts.length > 1 ? ([...S.sel.part][0] ?? 0) : 0);
     if (S.room !== 'motion') cards.push(card('look', 'Look', S.parts.length > 1 && !targets.length
       ? `<p class="muted">Select objects (the Objects selector, or the parts list) to give them a material and a colour.</p>
-         ${S.parts.map((q, i) => { const l = lookOf(i); return `<div class="row"><span class="k"><span class="swatch" style="background:${l.color}"></span>${esc(q.name)}</span><span class="v muted">${esc(MATERIALS[l.material].name)}</span></div>`; }).join('')}`
+         ${S.parts.map((q, i) => { const l = lookOf(i); return `<div class="row"><span class="k"><span class="swatch" style="background:${l.color}"></span>${esc(q.name)}</span><span class="v muted">${esc(l.label)}</span></div>`; }).join('')}`
       : `<p class="muted" style="margin-top:0">${S.parts.length > 1 ? `For ${targets.map(esc).join(', ')}` : 'What this part is made of'}${look.style === 'rendered' ? '' : ' (shown in the Rendered style)'}.</p>
-         <div class="line"><select id="lookMaterial">${Object.entries(MATERIALS).map(([k, m]) => `<option value="${k}" ${k === first.material ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>
-           <input type="color" id="lookColor" value="${esc(first.color)}" title="colour"><button data-act="lookreset" title="the material's own colour">Reset</button></div>
-         ${first.material === 'pla' ? '<p class="muted">Printed: 0.2 mm layers on the walls, 0.4 mm lines on tops and bottoms. Zoom in to see them.</p>' : ''}`,
-    `<span class="muted">${esc(MATERIALS[first.material].name)}</span>`));
+         <div class="line"><select id="lookMaterial" title="the part's one material: how it looks, and what it weighs (a material of the project's own weighs nothing yet: give it MASS)">${materialOptions(first.material)}</select>
+           <input type="color" id="lookColor" value="${esc(first.color)}" title="colour"><button data-act="lookreset" title="the material's own colour">Reset</button>
+           <button data-act="lookmaterial" data-name="${esc(first.material)}" title="this material's files, in the Materials room">Open</button></div>
+         ${firstComment(first.shader) ? `<p class="muted">${esc(firstComment(first.shader))}</p>` : ''}`,
+    `<span class="muted">${esc(first.label)}</span>`));
 
     const tags = Object.entries(d.tags);
     cards.push(card('tags', `Tags · ${tags.length}`, tags.map(([name, t], n) => {
@@ -2953,8 +2972,17 @@ async function setLook(change) {
     S.proj.looks = (await api(`/p/${S.project}/looks`, 'PUT', { names, ...change })).looks;
     S.rev = (await api(`/p/${S.project}/rev`)).rev;      // our own change: nothing to load again
     dress(); renderPanel(true);
+    if (change.material) await open(S.project, S.note);      // the part's one material: its mass follows
   } catch (e) { tell(e.message); }
 }
+/** The materials a part can be, Monet's and the project's own, as the Look card's options. */
+function materialOptions(cur) {
+  const all = Object.entries(S.proj?.materials ?? {}), opt = ([k, m]) => `<option value="${esc(k)}" ${k === cur ? 'selected' : ''}>${esc(m.name ?? k)}</option>`;
+  const own = all.filter(([, m]) => m.own), monet = all.filter(([, m]) => !m.own);
+  return (own.length ? `<optgroup label="This project's">${own.map(opt).join('')}</optgroup>` : '') + `<optgroup label="Monet's">${monet.map(opt).join('')}</optgroup>`;
+}
+/** A shader's first comment line: what the material is, in its own words. */
+const firstComment = (code) => /^\s*\/\/\s*(.+)$/m.exec(code ?? '')?.[1] ?? '';
 $('#panel').addEventListener('change', (e) => {
   if (e.target.id === 'lookMaterial') setLook({ material: e.target.value, color: null });
   if (e.target.id === 'lookColor') setLook({ color: e.target.value });
@@ -3085,6 +3113,7 @@ $('#panel').addEventListener('click', (e) => {
     return;
   }
   if (a === 'lookreset') { setLook({ color: null }); return; }
+  if (a === 'lookmaterial') { goRoom('materials').then(() => mats.open(b.dataset.name)); return; }
   if (a === 'sketchhere') { startSketch({ face: theFace() }); return; }
   if (a === 'planehere') {      // a plane on the selected face (or off it), kept with the part as a tag; then draw on it
     const face = theFace(), off = Number(($('#planeOffset').value || '0').replace(',', '.'));
@@ -3237,7 +3266,7 @@ sheet.addEventListener('submit', async (e) => {
 });
 // what the page answers the agent with, through remote.js: where it is, its words, a picture, and going somewhere
 const hands = {
-  where: () => ({ project: S.project, note: S.note, room: S.docs ? 'docs' : S.room, kind: kindOf(S.note) ?? null, ...(S.find ? { find: S.find } : {}) }),
+  where: () => ({ project: S.project, note: S.note, room: S.over ?? S.room, kind: kindOf(S.note) ?? null, ...(S.find ? { find: S.find } : {}) }),
   screen() {
     const words = (el) => (el?.innerText ?? '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
     const panel = words($('#panel'));
@@ -3251,8 +3280,10 @@ const hands = {
     const other = project && project !== S.project;
     if (other || (note && note !== S.note)) await open(project || S.project, note || null);
     if (note && S.note !== note) throw new Error(`there is no Note "${note}" in ${S.project}: the canvas shows ${S.note ?? 'nothing'}`);
-    if (doc) { await goRoom('docs'); if (!(await docs.openFile(/\.md$/.test(doc) ? 'doc' : 'note', doc.replace(/\.py$/, '')))) throw new Error(`there is no ${doc} in ${S.project}`); }
-    else if (room && room !== (S.docs ? 'docs' : S.room)) await goRoom(room);
+    const mat = MATERIAL_RE.exec(doc);
+    if (mat) { await goRoom('materials'); if (!mats.open(mat[1])) throw new Error(`there is no material ${mat[1]} in ${S.project}`); }
+    else if (doc) { await goRoom('docs'); if (!(await docs.openFile(/\.md$/.test(doc) ? 'doc' : 'note', doc.replace(/\.py$/, '')))) throw new Error(`there is no ${doc} in ${S.project}`); }
+    else if (room && room !== (S.over ?? S.room)) await goRoom(room);
     return hands.where();
   },
   view() {
@@ -3267,16 +3298,27 @@ const hands = {
     return { ...hands.where(), png: out.toDataURL('image/png') };
   },
 };
+// what the Docs and Materials rooms ask the server: {status, data}, the answer whatever it is
+async function roomCall(path, method = 'GET', body) {
+  const r = await fetch(root + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && data.login) { location.href = `/login?next=${encodeURIComponent(location.pathname + location.hash)}`; }
+  if (method !== 'GET' && r.ok) terminal?.poke();      // Monet local brings it into the folder at once
+  return { status: r.status, data };
+}
 // Docs: the project's words and scripts, and Monet's own (docs.js; PROJECT.md is the brief)
-docs = createDocs($('#docs'), $('#docsList'), { project: () => S.project, ask, tell, notice,
-  async call(path, method = 'GET', body) {
-    const r = await fetch(root + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
-    const data = await r.json().catch(() => ({}));
-    if (r.status === 401 && data.login) { location.href = `/login?next=${encodeURIComponent(location.pathname + location.hash)}`; }
-    if (method !== 'GET' && r.ok) terminal?.poke();      // Monet local brings it into the folder at once
-    return { status: r.status, data };
-  },
+docs = createDocs($('#docs'), $('#docsList'), { project: () => S.project, ask, tell, notice, call: roomCall,
   help: () => (/^https:\/\/github\.com\//.test(S.state?.version?.source ?? '') ? `${S.state.version.source}/blob/main/docs/REPOSITORY.md` : '') });
+// Materials: what the parts are made of, Monet's and the project's own, each a folder of files (materials.js)
+mats = createMaterials($('#materials'), $('#materialsList'), { project: () => S.project, ask, tell, notice, call: roomCall,
+  materials: () => S.proj?.materials ?? {},
+  uses: (name) => Object.entries(S.proj?.looks ?? {}).filter(([, l]) => l.material === name).map(([k]) => k),
+  async saved() {      // a material written: the project again (its materials with it), and every part dressed in it
+    const proj = await api(`/p/${S.project}`);
+    if (proj.project !== S.project) return;
+    S.proj = proj; S.rev = proj.rev;
+    dress(); renderPanel(true);
+  } });
 // beside a shared study: a note on it, for GitHub (share.js)
 if (sharing) share = createShare($('#panel'), view, { share: () => S.state?.share, frame: () => timeline.frame, fps: () => timeline.anim.fps, length: () => timeline.anim.length,
   camera: () => cameraNow(), picture: (w) => drawPicture(w), pause: () => { stopPlaying(); timeline.pause(); }, notice, tell,
@@ -3380,7 +3422,7 @@ versionNow().then((v) => {
 });
 document.addEventListener('visibilitychange', lookForNewer);
 
-window.monet = { S, terminal, docs, get share() { return share; }, groups, cube, lookAlong, controls, get camera() { return camera; }, scene, holo, drawn, sheets, look, sketch, planes, select, pick, boxPick, goRoom,
+window.monet = { S, terminal, docs, get mats() { return mats; }, get share() { return share; }, groups, cube, lookAlong, controls, get camera() { return camera; }, scene, holo, drawn, sheets, look, sketch, planes, select, pick, boxPick, goRoom,
   axes, setJoint, goHome, play, stopPlaying, timeline, partPose, lamps, setLevel, startFilm, watchFilm, get film() { return film; }, get pictures() { return pictures; }, reach, tipAt: (name) => tipAt(model(), name, S.pose),
   ghosts, snapAt, placeAt: (name) => { S.placeAt = name; showSnaps(); renderPanel(true); } };   // for looking in from the console, and from scripts/shot.mjs
 resize();

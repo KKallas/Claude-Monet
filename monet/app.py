@@ -665,7 +665,8 @@ def create_app(storage: str | Path, data: str | Path | None = None, max_users: i
     def project(request, ws, _body):
         p = ws.project(request.path_params["project"])
         return {**p.status(), "versions": p.versions(), "tolerance": p.tolerance,
-                "profiles": {"printers": ws.all.profiles_of("printers"), "materials": ws.all.profiles_of("materials")}}
+                "profiles": {"printers": ws.all.profiles_of("printers"), "materials": ws.all.profiles_of("materials")},
+                "materials": p.materials()}      # each with its files: the canvas compiles their shaders (canvas/surface.js)
 
     def put_profile(request, ws, body):
         """The project's printer and material, chosen in the canvas."""
@@ -811,7 +812,8 @@ def create_app(storage: str | Path, data: str | Path | None = None, max_users: i
 
     def share_project(request, p, study_name, study, of, who, owner):
         st = p.status()
-        return {"project": p.name, "rev": st["rev"], "printer": st["printer"], "material": st["material"], "looks": st["looks"],
+        mats = {k: {"name": m["name"], "own": m["own"], "files": {"shader.glsl": m["files"].get("shader.glsl", "")}} for k, m in p.materials().items()}
+        return {"project": p.name, "rev": st["rev"], "printer": st["printer"], "material": st["material"], "looks": st["looks"], "materials": mats,
                 "animations": {}, "studies": {study_name: study}, "version": None, "brief": None,
                 "notes": [{**r, "uses": []} for r in st["notes"] if r["name"] == of], "main": {"note": of, "named": True}}
 

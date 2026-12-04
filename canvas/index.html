@@ -21,7 +21,8 @@
                "@lezer/highlight": "https://esm.sh/@lezer/highlight@1.2.5/X-ZEBsZXplci9jb21tb25AMS41LjM/es2022/highlight.mjs",
                "@codemirror/commands": "https://esm.sh/@codemirror/commands@6.11.1?deps=@codemirror/state@6.7.6,@codemirror/view@6.43.15,@codemirror/language@6.13.1,@lezer/common@1.5.3,@lezer/highlight@1.2.5",
                "@codemirror/lang-markdown": "https://esm.sh/@codemirror/lang-markdown@6.5.2?deps=@codemirror/state@6.7.6,@codemirror/view@6.43.15,@codemirror/language@6.13.1,@lezer/common@1.5.3,@lezer/highlight@1.2.5",
-               "@codemirror/lang-python": "https://esm.sh/@codemirror/lang-python@6.2.1?deps=@codemirror/state@6.7.6,@codemirror/view@6.43.15,@codemirror/language@6.13.1,@lezer/common@1.5.3,@lezer/highlight@1.2.5" } }
+               "@codemirror/lang-python": "https://esm.sh/@codemirror/lang-python@6.2.1?deps=@codemirror/state@6.7.6,@codemirror/view@6.43.15,@codemirror/language@6.13.1,@lezer/common@1.5.3,@lezer/highlight@1.2.5",
+               "@codemirror/lang-cpp": "https://esm.sh/@codemirror/lang-cpp@6.0.3?deps=@codemirror/state@6.7.6,@codemirror/view@6.43.15,@codemirror/language@6.13.1,@lezer/common@1.5.3,@lezer/highlight@1.2.5" } }
 </script>
 </head>
 <body>
@@ -30,8 +31,8 @@
     <b aria-label="MONET"><span data-t="M">M</span><canvas class="hole" aria-hidden="true"></canvas><span data-t="NET">NET</span></b>
     <span class="chip" id="chip"></span>
     <button id="project" title="the projects of this workspace: open one, start one, download, upload or delete"><span id="projectName">no project</span><span class="chev"></span></button>
-    <span class="rooms" title="five places to work: a drawing on a face, one part, the parts put together, how they move, and the project in words (its brief, docs and scripts)">
-      <button data-room="sketch">Sketch</button><button data-room="part">Part</button><button data-room="assembly">Assembly</button><button data-room="motion">Motion</button><button data-room="docs">Docs</button>
+    <span class="rooms" title="six places to work: a drawing on a face, one part, the parts put together, how they move, the project in words (its brief, docs and scripts), and what its parts are made of (their materials)">
+      <button data-room="sketch">Sketch</button><button data-room="part">Part</button><button data-room="assembly">Assembly</button><button data-room="motion">Motion</button><button data-room="docs">Docs</button><button data-room="materials">Materials</button>
     </span>
     <span class="sp"></span>
     <span class="muted" id="wsName"></span>
@@ -52,6 +53,10 @@
     <section data-card="side-docs" data-rooms="docs">
       <div class="fold" data-fold="side-docs"><span class="chev"></span><span class="head">Docs</span></div>
       <div class="body" id="docsList"></div>
+    </section>
+    <section data-card="side-materials" data-rooms="materials">
+      <div class="fold" data-fold="side-materials"><span class="chev"></span><span class="head">Materials</span></div>
+      <div class="body" id="materialsList"></div>
     </section>
     <section data-card="side-notes" data-rooms="sketch part assembly motion">
       <div class="fold" data-fold="side-notes"><span class="chev"></span><span class="head">Notes</span></div>
@@ -159,6 +164,7 @@
   </div>
 
   <section class="docs" id="docs" data-rooms="docs"></section>
+  <section class="docs mats" id="materials" data-rooms="materials"></section>
 
   <div class="panel">
     <div class="find"><input id="find" type="search" placeholder="Find: an object, a check, a joint, a tag…   /" autocomplete="off" spellcheck="false"

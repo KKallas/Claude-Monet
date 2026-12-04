@@ -241,9 +241,12 @@ Assembly, opening one of its parts goes to Part, starting a drawing goes to Sket
 - **Three ways to draw the part**: *Rendered* with its material, *Shaded* plainly (an assembly
   with a colour per part), *Hidden line*: only the lines, the hidden ones left out. Edges can be
   drawn over any of them.
-- **Materials**: aluminium, POM and printed PLA, each in any colour, set per part. PLA is
-  drawn as a perfect 0.4 mm nozzle would leave it: 0.2 mm layers on the walls, 0.4 mm lines on
-  tops and bottoms. The rendered look is Adam Designer's world (its room light, sun, tone
+- **Materials**: each part has one, chosen per part in any colour; it is how the part looks and
+  what it weighs. Monet's own (PLA, PETG, ABS, ASA printed; aluminium, steel, POM, clear PC) and a
+  project's own, in a Materials room: a material is a folder of files, now its look
+  (`shader.glsl`, a surface function in GLSL, drawn as it is typed on a ball and a block). Printed
+  ones are drawn as a perfect 0.4 mm nozzle would leave them: 0.2 mm layers on the walls, 0.4 mm
+  lines on tops and bottoms. The rendered look is Adam Designer's world (its room light, sun, tone
   mapping and material values) on plain three.js.
 - **Selecting**: points, lines, faces or whole objects, chosen in the toolbar. A click
   selects, Shift adds, Ctrl (or Cmd) takes away; a drag with Shift or Ctrl held, or any
@@ -492,10 +495,12 @@ canvas/       the browser view (three.js), no build step:
               motion.js      where the parts are at a pose of the joints (tested in node, and
                              against joints.py)
               measure.js     shortest distances and angles (plain arrays; tested in node)
-              look.js        the styles and materials, printed PLA
+              look.js        the styles; each part's material by its shader (surface.js)
+              surface.js     a material's shader.glsl put into three.js's physical material
+              materials.js   the Materials room: Monet's materials and the project's, a preview
               sketch.js      drawing on a plane
               sketch2d.js    what the sketch tools do to curves: offset, trim, fillet (tested in node)
-profiles/     printer and material profiles
+profiles/     printer and material profiles; materials/<name>/shader.glsl, Monet's own looks
 notes/        templates a new workspace starts with: starter, mg400_rakis
 skill/monet/  the skill for Claude: how to work in Monet (also served as /skill.zip and by guide());
               scripts/monet.py the tools from a shell, scripts/local.py Monet local (the folder watched,
@@ -554,6 +559,8 @@ the saved version with a build of it again. Back up `storage/` if the work matte
   (the MG400's 21,700 faces are a 5.7 MB `faces.json`).
 - Profiles are data only: hole and shaft compensation is not applied to geometry yet, and a
   material's `max_temp_c` is not checked against anything (there is no thermal check).
+- A material of the project's own is a look only: no density (its parts weigh what `MASS` says) and
+  no physical properties for simulation yet; those come as more files in its folder.
 - Splitting a big part makes dowel joints only: no laps, dovetails or bolt tabs, and no cradle for a
   piece that will not stand on its cut face.
 - Lights: no facts or checks of what they do yet (lux on a surface, how much of a beam is cut off, a

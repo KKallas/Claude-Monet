@@ -1,53 +1,20 @@
-// The look: how the part is drawn. Three styles (rendered, shaded, hidden line) and four materials.
+// The look: how the part is drawn. Three styles (rendered, shaded, hidden line); in the rendered one each part is
+// drawn by its material's shader (surface.js): Monet's own materials and the project's, listed in the Materials room.
 //
 // The rendered style is Adam Designer's world brought over: its room environment (RoomEnvironment through PMREM,
 // sigma 0.04), AgX tone mapping at exposure 1, one white sun of strength 2 at azimuth 55 / elevation 47, and its
-// physical materials (its "Brushed aluminium" and "White PVC" values). There it runs on WebGPU with node materials
-// and a post chain; here the same recipe is set on plain three.js materials, so there are no screen-space
-// reflections. Monet is Z up where Adam is Y up: the environment and the sun are turned to match.
+// physical materials (its "Brushed aluminium" and "White PVC" values, now in profiles/materials/*/shader.glsl). There
+// it runs on WebGPU with node materials and a post chain; here the same recipe is set on plain three.js materials, so
+// there are no screen-space reflections. Monet is Z up where Adam is Y up: the environment and the sun are turned to match.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { surfaceMaterial, traits } from './surface.js';
 
-export const MATERIALS = {
-  pla: { name: 'PLA, printed', color: '#c9ced8' },
-  pom: { name: 'POM (acetal)', color: '#f2f2f0' },
-  aluminium: { name: 'Aluminium', color: '#c0c3c8' },
-  pc: { name: 'Polycarbonate, clear', color: '#dceaf7', opacity: 0.35 },
-};
 export const STYLES = { rendered: 'Rendered', shaded: 'Shaded', hidden: 'Hidden line' };
 const PAPER = '#161b27';          // hidden line: the faces take the colour of the page, only lines remain
-const LAYER = 0.2, LINE = 0.4;    // mm: a 0.4 mm nozzle lays lines 0.4 wide in layers 0.2 tall
-
-// A printed part, as a perfect 0.4 mm nozzle would leave it: on the walls every layer is a rounded bead, on tops
-// and bottoms the lines lie side by side on the diagonal. Done to the normal only, in the part's own frame (Z is up
-// off the bed). Finer than a pixel it fades out, as it does to the eye, instead of shimmering.
-function printed(material) {
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uLayer = { value: LAYER };
-    shader.uniforms.uLine = { value: LINE };
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vPrintAt;\nvarying vec3 vPrintNormal;\nvarying vec3 vPrintUp;\nvarying vec3 vPrintAcross;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vPrintAt = position;
-        vPrintNormal = normal;
-        vPrintUp = normalMatrix * vec3(0.0, 0.0, 1.0);
-        vPrintAcross = normalMatrix * vec3(0.70710678, 0.70710678, 0.0);`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vPrintAt;\nvarying vec3 vPrintNormal;\nvarying vec3 vPrintUp;\nvarying vec3 vPrintAcross;\nuniform float uLayer;\nuniform float uLine;')
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        {
-          float wall = 1.0 - abs(normalize(vPrintNormal).z);                     // 1 on a wall, 0 on a top or a bottom
-          float seenLayers = 1.0 - smoothstep(0.3, 0.9, fwidth(vPrintAt.z) / uLayer);
-          float across = dot(vPrintAt.xy, vec2(0.70710678));
-          float seenLines = 1.0 - smoothstep(0.3, 0.9, fwidth(across) / uLine);
-          vec3 bead = vPrintUp * sin(6.2831853 * vPrintAt.z / uLayer) * wall * seenLayers * 0.6
-                    + vPrintAcross * sin(6.2831853 * across / uLine) * (1.0 - wall) * seenLines * 0.4;
-          normal = normalize(normal + bead);
-        }`);
-  };
-  material.customProgramCacheKey = () => 'monet-printed';
-  return material;
-}
+const CLEAR = 0.35;               // a clear material where its shader is not drawn (shaded): seen through this much
+// a material whose shader is not here (or does not compile): grey, as printed PLA was
+export const PLAIN = 'void surface(inout Surface s) {\n  s.color = base(hex(0xc9ced8));\n  s.roughness = 0.5;\n}\n';
 
 /**
  * The look of one view. `lights` are the plain lights of the shaded style: {hemi, head}.
@@ -77,22 +44,18 @@ export function createLook(renderer, scene, lights) {
       renderer.toneMappingExposure = 1;
       scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });      // tone mapping is compiled in
     },
-    /** The material of a part's faces. Vertex colours stay on in every style: they carry what is selected. */
+    /** The material of a part's faces. spec: {shader: its material's GLSL, color: the one chosen in the canvas or none}.
+     *  Vertex colours stay on in every style: they carry what is selected. */
     material(spec = {}) {
       const common = { vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
-      const kind = MATERIALS[spec.material] ? spec.material : 'pla';
       if (style === 'hidden') return new THREE.MeshBasicMaterial({ ...common, toneMapped: false });
-      // clear: seen through in every style but hidden line; its opacity is its own (styleAll keeps it, x-ray or not)
-      const clear = (m) => Object.assign(m, { transparent: true, opacity: MATERIALS.pc.opacity, depthWrite: false, userData: { opacity: MATERIALS.pc.opacity } });
+      const shader = spec.shader || PLAIN;
       if (style === 'shaded') {
         const m = new THREE.MeshStandardMaterial({ ...common, metalness: 0, roughness: 0.8 });
-        return kind === 'pc' ? clear(m) : m;
+        // clear: seen through in every style but hidden line; its opacity is its own (styleAll keeps it, x-ray or not)
+        return traits(shader).clear ? Object.assign(m, { transparent: true, opacity: CLEAR, depthWrite: false, userData: { opacity: CLEAR } }) : m;
       }
-      const color = new THREE.Color(spec.color || MATERIALS[kind].color);
-      if (kind === 'pc') return clear(new THREE.MeshPhysicalMaterial({ ...common, color, metalness: 0, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.05 }));
-      if (kind === 'aluminium') return new THREE.MeshPhysicalMaterial({ ...common, color, metalness: 1, roughness: 0.35 });
-      if (kind === 'pom') return new THREE.MeshPhysicalMaterial({ ...common, color, metalness: 0, roughness: 0.42, clearcoat: 0.2, clearcoatRoughness: 0.35 });
-      return printed(new THREE.MeshPhysicalMaterial({ ...common, color, metalness: 0, roughness: 0.5 }));
+      return surfaceMaterial(shader, { color: spec.color || null, common });
     },
     /** The room's own light, 0…1 of what it is (the lights of a Note shine in a dimmed room): environment, sun, lamps. */
     dim(f = 1) {

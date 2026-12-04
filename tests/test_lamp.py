@@ -173,6 +173,43 @@ def test_an_assembly_weighs_its_parts_each_of_its_own_material(lamp):
     assert all(c["ok"] for c in lamp.report("lamp")["checks"] if c["id"] in ("heavy", "projector"))
 
 
+def test_each_part_has_one_material(lamp, ws):
+    """The Look card's choice is the part's one material: its look and its mass. A material of the project's own is a
+    folder (materials/<name>/shader.glsl) carried as the docs are; it has no density yet, so no mass but by MASS."""
+    names = set(lamp.materials())
+    assert {"pla", "petg", "aluminium", "pc"} <= names and all(not m["own"] for m in lamp.materials().values())
+    assert "void surface(inout Surface s)" in lamp.materials()["pla"]["files"]["shader.glsl"]
+    assert lamp.materials()["pla"]["profile"]["density"] == 1.24
+    with pytest.raises(Problem, match="one of Monet's own"):
+        lamp.write_doc("materials/pla/shader.glsl", "void surface(inout Surface s) {}\n")
+    with pytest.raises(Problem, match="no material 'gold'"):
+        lamp.set_look(["rail_1"], "gold")
+    lamp.write_doc("materials/anodised_red/shader.glsl", "// anodised red\nvoid surface(inout Surface s) { s.color = base(hex(0xaa2222)); s.metalness = 1.0; }\n")
+    try:
+        assert lamp.materials()["anodised_red"]["own"] and "materials/anodised_red/shader.glsl" in [d["path"] for d in lamp.docs()]
+        assert any(d["path"] == "materials/anodised_red/shader.glsl" for d in agent.call("docs", caller(ws), {"project": "lamp"})[0]["docs"])
+        before = {q["name"]: q for q in lamp.report("lamp")["parts"]}
+        lamp.set_look(["rail_1"], "steel")
+        lamp.set_look(["vertebra"], "anodised_red")
+        parts = {q["name"]: q for q in lamp.report("lamp")["parts"]}
+        assert parts["rail_1"]["material"] == "steel"
+        assert parts["rail_1"]["mass_g"] == pytest.approx(before["rail_1"]["mass_g"] / 2.70 * 7.85, abs=0.01)
+        assert parts["rail_2"]["material"] == "aluminium"                      # only the part chosen
+        v = lamp.report("vertebra")
+        assert v["material"]["name"] == "anodised_red" and v["material"]["how"] == "chosen in the canvas"
+        assert v["material"].get("density") is None      # the project's own: no density yet
+        # taken away: what the Note says again
+        lamp.write_doc("materials/anodised_red/shader.glsl", "")
+        assert not (lamp.dir / "materials").exists() and lamp.report("vertebra")["material"]["name"] == "pla"
+    finally:
+        lamp.write_doc("materials/anodised_red/shader.glsl", "")
+        settings = lamp.settings
+        settings.pop("looks", None)
+        (lamp.dir / "monet.json").write_text(json.dumps(settings, indent=1) + "\n")
+        lamp.touch()
+    assert {q["name"]: q for q in lamp.report("lamp")["parts"]}["rail_1"]["material"] == "aluminium"
+
+
 def test_a_wrong_material_is_red(lamp):
     source = lamp.read("vertebra")
     try:

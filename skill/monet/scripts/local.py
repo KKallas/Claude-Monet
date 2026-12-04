@@ -68,6 +68,7 @@ BRIEF = "PROJECT.md"    # the project in words, for whoever works on it next: ke
 _SEG = r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}"
 DOC_RE = re.compile(rf"^(?:(?:\.claude|{_SEG})/)?(?:{_SEG}/){{0,2}}{_SEG}\.md$")
 NOT_DOCS = {"versions", "out", "attachments", "node_modules", ".git"}
+MATERIAL_RE = re.compile(r"^materials/([a-z][a-z0-9_]{0,31})/(shader\.glsl)$")      # a material's files, kept as the docs are
 KEPT_RE = re.compile(r"^(?:[a-z][a-z0-9_]{0,47}\.checks\.json|monet\.json)$")      # what a project keeps beside those: checks, settings
 KEEP = 256_000          # bytes of a terminal's output kept, for a page that comes (back) to it
 ATTACH = "attachments"  # where what the person gives the agent in the Terminal panel is put (a screenshot, a drawing, a PDF)
@@ -195,7 +196,7 @@ class Sync:
                        and (not d.startswith(".") or (d == ".claude" and depth == 0)) and not (depth == 0 and d in NOT_DOCS)]
             for f in files:
                 path = (rel / f).as_posix()
-                if DOC_RE.match(path) and path.split("/")[0] not in NOT_DOCS and not (Path(here) / f).is_symlink():
+                if ((DOC_RE.match(path) and path.split("/")[0] not in NOT_DOCS) or MATERIAL_RE.match(path)) and not (Path(here) / f).is_symlink():
                     out.append(Path(here) / f)
         return out
 
@@ -203,7 +204,7 @@ class Sync:
         """Did a Python file here (or the brief) change since the last look? By time and size: cheap enough to ask every second."""
         now = {f.stem: (f.stat().st_mtime_ns, f.stat().st_size) for f in self.folder.glob("*.py") if NAME_RE.match(f.stem) and f.is_file()}
         for f in [*self.doc_files(), *self.folder.glob("*.json")]:
-            if f.is_file() and (f.suffix == ".md" or KEPT_RE.match(f.name)):
+            if f.is_file() and (f.suffix in (".md", ".glsl") or KEPT_RE.match(f.name)):
                 now[f.relative_to(self.folder).as_posix()] = (f.stat().st_mtime_ns, f.stat().st_size)
         if now == self.seen:
             return False

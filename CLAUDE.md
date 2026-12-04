@@ -259,6 +259,19 @@ wrong:
   (`late()` after every await), the page's own poll waits while one runs (`opens`), and `held` is the project/Note whose
   build the frame holds, which is what decides whether the camera refits and the frame says "loading" (`arriving()`).
   Do not add an await to `openNow` without `if (late()) return` after it.
+- **Materials** (Kaspar, 2026-12-04: "materials tab … visual representation code and later physical properties …
+  each part should have one material"): a sixth tab, `S.over = 'materials'` lying over the room as Docs does
+  (`canvas/materials.js`). A material is a folder of files: Monet's own read only (`profiles/materials/<name>.json`, the
+  profile, and `<name>/shader.glsl`; `Workspaces.monet_materials`), the project's `materials/<name>/shader.glsl`
+  (`workspace.MATERIAL_RE`, `Project.materials`), carried as docs are (`is_doc` takes them: archives, versions, Monet
+  local, the agent's `docs`/`write_doc`; the Docs room leaves `.glsl` out). A part's one material is the Look card's
+  choice (`looks[name].material`, any material there is), else MATERIAL/MATERIALS, else the project's; the server weighs
+  by the same (`Project.chosen` → `materials.of_parts(chosen=…)`, first). `shader.glsl` is **GLSL, never JavaScript**: it
+  runs on the GPU and cannot act as the person, which is why the agent may write it; `canvas/surface.js` puts its
+  `surface(inout Surface s)` into three.js's physical material (onBeforeCompile, so section, selection colours and
+  pixels still work) after a `PRELUDE` (Surface, hex, base, seen, noise, printed). One that does not compile is drawn
+  plain (`watchErrors`, `brokenShaders` in canvas.js) and the room shows the compiler's words by line (`#line 1 1`).
+  Physical properties for simulations come later, as more files in the folder (`MATERIAL_FILES`).
 - **`skill/monet/` is the single source of the agent's instructions**: the skill zip and the
   `guide` tool both serve it. When behaviour changes, change it there.
 

@@ -1,12 +1,13 @@
 // The Docs room's editor: CodeMirror 6, from the CDN by the import map (index.html), loaded only when the room is first
 // opened. One pane: Markdown is drawn as it is written (headings large, bold bold, code in the mono face) with its marks
-// left in, dimmed, so what is typed is what is saved; Python is coloured. Nothing of ours is drawn by hand here.
+// left in, dimmed, so what is typed is what is saved; Python and a material's GLSL (as C, which it nearly is) are coloured. Nothing of ours is drawn by hand here.
 import { EditorView, keymap, lineNumbers, drawSelection, highlightActiveLine, highlightActiveLineGutter, placeholder } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { python } from '@codemirror/lang-python';
+import { cpp } from '@codemirror/lang-cpp';
 import { tags as t } from '@lezer/highlight';
 
 const MONO = "'Share Tech Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
@@ -52,11 +53,11 @@ const skin = EditorView.theme({
   '.cm-placeholder': { color: 'var(--text-muted)' },
 }, { dark: true });
 
-/** An editor in `parent`. hooks: { changed(text), save() }. set(text, kind: 'md'|'py', readonly) puts a file in it,
+/** An editor in `parent`. hooks: { changed(text), save() }. set(text, kind: 'md'|'py'|'glsl', readonly) puts a file in it,
  *  with a history of its own (undo does not go back into the file before). */
 export function makeEditor(parent, hooks) {
-  const modeOf = (k) => (k === 'py'
-    ? [python(), syntaxHighlighting(code), lineNumbers(), highlightActiveLineGutter(), EditorView.contentAttributes.of({ style: `font-family:${MONO};font-size:13px` })]
+  const modeOf = (k) => (k === 'py' || k === 'glsl'
+    ? [k === 'py' ? python() : cpp(), syntaxHighlighting(code), lineNumbers(), highlightActiveLineGutter(), EditorView.contentAttributes.of({ style: `font-family:${MONO};font-size:13px` })]
     : [markdown({ base: markdownLanguage }), syntaxHighlighting(prose), EditorView.lineWrapping]);
   const stateOf = (doc, k, readonly) => EditorState.create({
     doc,

@@ -393,6 +393,19 @@ body.row-resizing, body.row-resizing * { cursor: row-resize !important; user-sel
 /* Docs: the project's words and scripts, over the view and the panel (docs.js) */
 .app > .docs { grid-area: 2 / 2 / 3 / 4; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-body); border-left: 1px solid var(--border); }
 body[data-room="docs"] .app > .view, body[data-room="docs"] .app > .panel { display: none; }
+body[data-room="materials"] .app > .view, body[data-room="materials"] .app > .panel { display: none; }
+/* Materials: a material's files beside it drawn on a ball and a block (materials.js) */
+.mats-body { gap: 0; }
+.mats-code { flex: 1 1 55%; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.mats-code > .docs-edit { flex: 1; }
+.mats-errors { max-height: 30%; overflow: auto; padding: 8px 14px; border-top: 1px solid var(--border); background: rgba(255, 59, 48, .08); color: var(--err, #ff6b6b); font-size: 12px; }
+.mats-errors b { display: block; margin-bottom: 4px; }
+.mats-preview { flex: 1 1 45%; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--border); }
+.mats-preview canvas { flex: 1; min-height: 0; width: 100%; display: block; }
+.mats-uses { padding: 6px 14px; font-size: 12px; border-top: 1px solid var(--border); }
+button.docs-file .swatch { margin-right: 6px; }
+button.docs-file.mats-file { padding-left: 34px; font-size: 12px; font-family: 'Share Tech Mono', ui-monospace, monospace; }
+.mats-none { padding: 0 14px; font-size: 12px; }
 .docs-bar { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--bg-surface); }
 .docs-bar .sp { flex: 1; }
 .docs-path { font-weight: 700; color: var(--text-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

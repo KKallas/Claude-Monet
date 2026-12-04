@@ -43,7 +43,6 @@ from . import bom as boms, derive, feynman, joints, lights as lamps, materials, 
 ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
 EXPORTS = {"stl": "model/stl", "3mf": "model/3mf", "step": "model/step", "glb": "model/gltf-binary"}
-MATERIALS = ("pla", "pom", "aluminium", "pc")      # what the canvas can render a part as (canvas/look.js); pc: clear polycarbonate
 ACTIONS = {"pause": ("hold",), "goto": ("to",)}    # the verbs of the timeline's action line and what each may say more
 MAX_SOURCE = 200_000
 # The brief: the project in words, for whoever picks it up next (a person, or an agent on another computer with an
@@ -92,11 +91,18 @@ DOC_RE = re.compile(rf"^(?:(?:\.claude|{_SEG})/)?(?:{_SEG}/){{0,2}}{_SEG}\.md$")
 NOT_DOCS = {"versions", "out", "attachments", "node_modules", ".git"}
 MAX_DOCS = 200
 MAX_DOCS_BYTES = 2_000_000
+# A material of the project's own: a folder materials/<name>/ of files, kept, edited and carried as the docs are. Each
+# part has one material (the canvas's Look card, else what its Note says, else the project's). Its files now: its
+# look, shader.glsl (a surface function in GLSL, compiled by the canvas into the part's material: canvas/surface.js;
+# GLSL and never JavaScript, so that it runs on the graphics card and never as the person in their page). Physical
+# properties for simulations come later, as more files in the same folder.
+MATERIAL_RE = re.compile(r"^materials/([a-z][a-z0-9_]{0,31})/(shader\.glsl)$")
+MATERIAL_FILES = ("shader.glsl",)
 
 
 def is_doc(rel: str) -> bool:
     rel = str(rel or "")
-    return bool(DOC_RE.match(rel)) and rel.split("/")[0] not in NOT_DOCS and ".." not in rel.split("/")
+    return (bool(DOC_RE.match(rel)) and rel.split("/")[0] not in NOT_DOCS and ".." not in rel.split("/")) or bool(MATERIAL_RE.match(rel))
 
 
 MAX_ARCHIVE = 100_000_000      # bytes of a project as an archive: of the zip, and of what it unpacks to
@@ -472,6 +478,16 @@ class Workspaces:
     def profiles_of(self, kind: str) -> dict:
         return {n: self.profile(kind, n) for n in self.profile_names(kind)}
 
+    def monet_materials(self) -> dict:
+        """Monet's own materials, the same for everybody and read only: {name: {"name", "files", "profile"}}. Each is a
+        profile (profiles/materials/<name>.json: density, max_temp_c, printed) and its look (<name>/shader.glsl)."""
+        out = {}
+        for name, profile in self.profiles_of("materials").items():
+            files = {f: (self.profiles / "materials" / name / f).read_text(encoding="utf-8")
+                     for f in MATERIAL_FILES if (self.profiles / "materials" / name / f).is_file()}
+            out[name] = {"name": (profile or {}).get("name", name), "files": files, "profile": profile}
+        return out
+
 
 class Workspace:
     def __init__(self, all_: Workspaces, wid: str):
@@ -719,10 +735,11 @@ class Project:
                     "printer_profile": self.printer, "material_profile": self.material}
 
     def set_look(self, names: list, material: str | None = None, color: str | None = "") -> dict:
-        """What Notes (or the parts of an assembly, by name) are made of and their colour: how the canvas renders
-        them. color None goes back to the material's own; "" leaves it as it is."""
-        if material is not None and material not in MATERIALS:
-            raise Problem(f"materials are: {', '.join(MATERIALS)}")
+        """What Notes (or the parts of an assembly, by name) are made of and their colour: the part's one material,
+        Monet's or the project's own (its look is how the canvas renders it, its profile what it weighs: it goes before
+        the Note's MATERIAL and MATERIALS). color None goes back to the material's own; "" leaves it as it is."""
+        if material is not None and material not in self.material_names():
+            raise Problem(f"no material {material!r}; there are: {', '.join(sorted(self.material_names()))}")
         if color and not re.match(r"^#[0-9a-fA-F]{6}$", color):
             raise Problem("a colour is #rrggbb")
         with self.lock:
@@ -1065,6 +1082,40 @@ class Project:
     def doc_paths(self) -> list[str]:
         return doc_paths(self.dir)
 
+    # ---- the materials: Monet's own and the project's (materials/<name>/, kept as the docs are) ----------------
+    def own_materials(self) -> dict:
+        """{name: {file: text}} of the project's own materials (materials/<name>/shader.glsl)."""
+        out = {}
+        for path in self.doc_paths():
+            m = MATERIAL_RE.match(path)
+            if m:
+                out.setdefault(m.group(1), {})[m.group(2)] = (self.dir / path).read_text(encoding="utf-8")
+        return out
+
+    def materials(self) -> dict:
+        """Every material a part of this project can be, with its files: {name: {"name", "own", "files", "profile"}}.
+        Monet's own (read only, with a profile: density and the rest) first, then the project's (no physics yet)."""
+        out = {k: {**v, "own": False} for k, v in self.ws.all.monet_materials().items()}
+        for name, files in self.own_materials().items():
+            if name not in out:
+                out[name] = {"name": name, "own": True, "files": files, "profile": None}
+        return out
+
+    def material_names(self) -> set:
+        return set(self.ws.all.profile_names("materials")) | set(self.own_materials())
+
+    def chosen(self, note: str, single: bool):
+        """part name -> the material chosen for it in the canvas (looks), or None: by the part's name, else by the
+        Note an instance of it comes from (glass_stack_1/glass_3 is a glass), else, for a Note of one part, the Note's."""
+        looks, there = self.settings.get("looks") or {}, self.material_names()
+        def pick(part: str):
+            for key in (part, re.sub(r"_\d+$", "", part.split("/")[-1]), note if single else None):
+                m = (looks.get(key) or {}).get("material") if key else None
+                if isinstance(m, str) and m in there:      # a material taken away since: what the Note says again
+                    return m
+            return None
+        return pick
+
     def docs(self) -> list[dict]:
         """The project's Markdown: its brief first, then its docs and its own skills, by path."""
         out = []
@@ -1093,8 +1144,11 @@ class Project:
         """A doc, the whole of it (empty: taken away). `was`: the sha of the text it was written over; when the doc
         has changed since (the agent, another window), nothing is written and the answer is 409 with what it is now."""
         f = self._doc(path)
+        m = MATERIAL_RE.match(path)
+        if m and m.group(1) in self.ws.all.profile_names("materials"):
+            raise Problem(f"{m.group(1)} is one of Monet's own materials (read only): give yours another name", 409)
         if not isinstance(text, str):
-            raise Problem("a doc is text (Markdown)")
+            raise Problem("a doc is text (Markdown, or a material's GLSL)")
         text = text.replace("\r\n", "\n").replace("\x00", "")
         if len(text.encode("utf-8")) > MAX_BRIEF:
             raise Problem(f"a doc is at most {MAX_BRIEF // 1000} kB", 413)
@@ -1314,7 +1368,7 @@ class Project:
                           and notes.NAME_RE.match(e["print"])})       # names of Notes of this project, never paths
         stamp = json.dumps([str(out), (out / "model.glb").stat().st_mtime_ns if (out / "model.glb").exists() else 0, r.get("literals"),
                             [parsed[k] for k in ("material", "materials", "mass", "bom", "drives")], self.settings.get("material"),
-                            self.settings.get("printer"),
+                            self.settings.get("printer"), self.settings.get("looks"), sorted(self.own_materials()),
                             {n: [self.note_material(n), (self.cached(n) or {}).get("fingerprint")] for n in printed}],
                            sort_keys=True, default=str)
         if stamp in _facts_cache:
@@ -1326,9 +1380,9 @@ class Project:
             parts = [{**parts[0], "volume": r["fingerprint"]["volume"]}]
         spec = parsed.get("bom") if isinstance(parsed.get("bom"), dict) else None
         rows = materials.of_parts(parsed, parts, self.settings.get("material"), profiles, self.note_material,
-                                  (lambda part: materials.first(spec, part)[1]) if spec else None)
+                                  (lambda part: materials.first(spec, part)[1]) if spec else None, self.chosen(name, len(parts) == 1))
         got = {"materials": {"parts": rows, **materials.summary(rows), "default": self.settings.get("material"),
-                             "problems": materials.problems_of(parsed, set(profiles)) + boms.problems_of(parsed.get("bom"))}}
+                             "problems": materials.problems_of(parsed, self.material_names()) + boms.problems_of(parsed.get("bom"))}}
         if len(rows) == 1:
             only = next(iter(rows.values()))
             got["materials"]["material"] = only["material"]

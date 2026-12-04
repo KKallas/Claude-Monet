@@ -71,7 +71,9 @@ def status(c: Caller, project: str = "") -> dict:
                 "printers": c.ws.all.profile_names("printers"), "materials": c.ws.all.profile_names("materials"),
                 "hint": "the canvas link is where the user watches and points (they log in there); call guide() if you have not read the rules"}
     p = c.ws.project(project)
-    return {**p.status(), "printer_profile": p.printer, "material_profile": p.material, "canvas": c.canvas(project), **_remote(c)}
+    return {**p.status(), "printer_profile": p.printer, "material_profile": p.material,
+            "materials": {k: {"own": m["own"], "name": m["name"]} for k, m in p.materials().items()},
+            "canvas": c.canvas(project), **_remote(c)}
 
 
 def _remote(c: Caller) -> dict:
@@ -151,7 +153,8 @@ def docs(c: Caller, project: str) -> dict:
 def write_doc(c: Caller, project: str, path: str, text: str) -> dict:
     """Write one doc of the project, the whole of it (`path`: a .md file, at most four folders deep, e.g.
     `docs/wiring.md` or `.claude/skills/print/SKILL.md`; empty `text` takes it away). A doc is no Note and no check:
-    nothing is built from it. No keys or passwords in it. At most 64 kB each."""
+    nothing is built from it. No keys or passwords in it. At most 64 kB each. A material of the project's own is
+    written the same way: `materials/NAME/shader.glsl`, its look as a GLSL surface function (the guide's Materials)."""
     out = c.ws.project(project).write_doc(path, text)
     return {**out, "written": True}
 
@@ -402,9 +405,9 @@ def screen(c: Caller) -> dict:
 
 
 def goto(c: Caller, project: str = "", note: str = "", room: str = "", find: str | None = None, doc: str = "") -> dict:
-    """Take the user's open canvas to a project, a Note in it, and/or an area: sketch, part, assembly, motion or docs
-    (the project's brief, docs and scripts; `doc` opens one there: `docs/wiring.md`, or a Note as `name.py`). They
-    see it happen. Use it to show them what you made or changed. Answers where the canvas is now.
+    """Take the user's open canvas to a project, a Note in it, and/or an area: sketch, part, assembly, motion, docs
+    (the project's brief, docs and scripts; `doc` opens one there: `docs/wiring.md`, or a Note as `name.py`) or
+    materials (Monet's and the project's; `doc` as `materials/NAME/shader.glsl` opens one there). They see it happen. Use it to show them what you made or changed. Answers where the canvas is now.
 
     `find` fills the canvas's Find box for them, as if they had typed it: the Notes' tree keeps the Notes whose name
     or checks match, and every list beside the view (checks, tags, parts, joints, the BOM) keeps the rows that match.
@@ -412,10 +415,10 @@ def goto(c: Caller, project: str = "", note: str = "", room: str = "", find: str
     agent added, `is:waiting` Notes not built for their source. "" clears it; left out, it stays as it is. Use it when
     they look for something to change by hand ("where is the check on the bed?": find the Note with `kept`, then
     goto(project, note, find="fits_bed")): a check is theirs to change, in the canvas, never yours."""
-    if room and room not in ("sketch", "part", "assembly", "motion", "docs"):
-        raise Problem("room is sketch, part, assembly, motion or docs")
+    if room and room not in ("sketch", "part", "assembly", "motion", "docs", "materials"):
+        raise Problem("room is sketch, part, assembly, motion, docs or materials")
     if doc and not (workspace.is_doc(doc) or re.match(r"^[a-z][a-z0-9_]{0,47}\.py$", doc)):
-        raise Problem("doc is a .md path of the project (docs/wiring.md) or a Note as name.py")
+        raise Problem("doc is a .md path of the project (docs/wiring.md), a Note as name.py, or materials/NAME/shader.glsl")
     if find is not None and len(str(find)) > 200:
         raise Problem("find is a few words, not more than 200 characters")
     if project:

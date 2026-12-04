@@ -609,6 +609,39 @@ MASS = {"projector": 2700}                            # grams of what is bought 
 - The report gives `mass_g` (and per part in an assembly); a check holds it: `mass_g` max 3000,
   `part.projector.mass_g`. None of these literals needs a build again.
 
+### One material per part, and how it looks
+
+Every part has one material: what the person chose for it in the canvas (the Look card; it goes
+before `MATERIAL` and `MATERIALS`, and the report says `"how": "chosen in the canvas"`), else what
+its Note says, else the project's. The material is how it looks and what it weighs. `status(project)`
+lists `materials`: Monet's own (the profiles above, read only) and the project's own.
+
+A material of the project's own is a folder, `materials/NAME/`, kept as the docs are: `docs` lists
+its files, `write_doc` writes them (empty text takes it away), Monet local keeps them in the folder,
+and the person edits them in the canvas's Materials room (`goto(room="materials", doc=
+"materials/NAME/shader.glsl")` shows them one). Its only file now is `shader.glsl`, its look: GLSL
+(never JavaScript), a surface function the canvas compiles into the part's material. It has no
+density yet, so its parts weigh nothing unless the Note gives `MASS`: say so when you make one.
+
+```glsl
+// Brushed copper: fine grain along X. (The first comment line is what the Look card shows.)
+void surface(inout Surface s) {
+  s.color = base(hex(0xc87533));      // base(): the colour chosen in the canvas, else this one
+  s.metalness = 1.0;
+  float grain = noise(s.at * vec3(0.05, 8.0, 8.0));
+  s.roughness = 0.25 + 0.2 * grain;
+  s.bend += vec3(0.0, 1.0, 0.0) * (grain - 0.5) * 0.15 * seen(s.at.y, 0.125);
+}
+```
+
+`Surface` has, in mm in the part's own frame (Z up off the bed): `at`, `normal` (read them), `color`
+(linear), `opacity` (written below 1: drawn clear), `roughness`, `metalness`, `clearcoat`,
+`clearcoatRoughness`, `emissive`, `bend` (tilts the normal: grain, bumps). Monet gives `hex(0xrrggbb)`,
+`base(colour)`, `seen(along, period)` (fades a pattern finer than a pixel), `noise(point)` and
+`printed(s, layer, line)` (the beads of a print: Monet's `pla`). A shader that does not compile is
+drawn plain, and the Materials room shows the compiler's words by line: ask the person to look, or
+`view()` it. Names of Monet's own (`pla`, `aluminium`…) are not yours to write.
+
 ### What gravity asks of a joint
 
 With masses known, the report's `motion.torque.<joint>` says what gravity asks of every joint that

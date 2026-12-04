@@ -48,7 +48,7 @@ def measurements(result: dict) -> dict:
                 m[f"tag.{name}.{k}"] = v
     m.update(joints.measurements(result.get("motion")))
     mats = result.get("materials")
-    if mats:
+    if mats and any(row["mass_g"] is not None for row in mats["parts"].values()):      # nothing known: no mass, not 0
         m["mass_g"] = mats["mass_g"]
         for name, row in mats["parts"].items():
             if row["mass_g"] is not None and len(mats["parts"]) > 1:

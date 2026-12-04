@@ -8,6 +8,9 @@ literals. Nothing here needs a build again: a material is no shape.
 A pattern is a part's name with * and ? for any letters, and | between alternatives ("rail_*|post_*"). The first key
 that matches a part decides. The profiles are profiles/materials/<name>.json: density (g/cm³), max_temp_c (where it
 starts to soften or creep), printed (whether the printer's checks apply to it).
+
+Each part has one material. What the person chose for it in the canvas (its Look) goes first; a material of the
+project's own (materials/<name>/, a look and no physics yet) has no density, so its parts have no mass but by MASS.
 """
 import fnmatch
 import math
@@ -58,12 +61,13 @@ def problems_of(parsed: dict, known: set) -> list:
     return out
 
 
-def of_parts(parsed: dict, parts: list, default: str | None, profiles: dict, note_material=None, bom_of=None) -> dict:
+def of_parts(parsed: dict, parts: list, default: str | None, profiles: dict, note_material=None, bom_of=None, chosen=None) -> dict:
     """{part name: {"material", "mass_g", "volume_cm3", "printed", "how"}} for the parts of a build (a plain Note is
-    one part). The material: MATERIALS by name, else what the BOM says the part is (a printed Note's own MATERIAL,
-    stock's `material`), else the Note's MATERIAL, else the project's. The mass: MASS by name, else the BOM's
-    `mass_g`, else volume x density. A bought part (None) with no mass given has none: `mass_g` None.
-    note_material(note) -> the MATERIAL of another Note of the project; bom_of(part) -> its BOM entry or None."""
+    one part). The material: what was chosen for it in the canvas, else MATERIALS by name, else what the BOM says the
+    part is (a printed Note's own MATERIAL, stock's `material`), else the Note's MATERIAL, else the project's. The mass:
+    MASS by name, else the BOM's `mass_g`, else volume x density. A bought part (None) with no mass given has none:
+    `mass_g` None. note_material(note) -> the MATERIAL of another Note of the project; bom_of(part) -> its BOM entry or
+    None; chosen(part) -> the material chosen for it in the canvas, or None."""
     own = parsed.get("material") if isinstance(parsed.get("material"), str) else None
     out = {}
     for q in parts:
@@ -71,7 +75,10 @@ def of_parts(parsed: dict, parts: list, default: str | None, profiles: dict, not
         how = "project"
         key, mat = first(parsed.get("materials"), name)
         entry = bom_of(name) if bom_of else None
-        if key is not None:
+        picked = chosen(name) if chosen else None
+        if picked:
+            mat, how = picked, "chosen in the canvas"
+        elif key is not None:
             how = f"MATERIALS[{key!r}]"
         elif isinstance(entry, dict) and "buy" in entry:
             mat, how = None, "BOM: bought"

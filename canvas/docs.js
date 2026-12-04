@@ -107,7 +107,7 @@ export function createDocs(room, list, hooks) {
     project = hooks.project();
     if (!project) { docs = []; notes = []; drawList(); return; }
     const [got, man] = await Promise.all([hooks.call(`/p/${project}/docs`), manual ? null : hooks.call('/manual')]);
-    if (got.status === 200) { docs = got.data.docs; notes = got.data.notes; }
+    if (got.status === 200) { docs = got.data.docs.filter((d) => !d.path.endsWith('.glsl')); notes = got.data.notes; }      // materials: their own room
     if (man?.status === 200) manual = man.data.files;
     drawList();
   }
