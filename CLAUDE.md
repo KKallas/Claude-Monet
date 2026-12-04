@@ -199,8 +199,9 @@ wrong:
   Docs travel in archives and versions (`archived()`), and Monet local keeps them all in step (`docs()`/`doc()`,
   a doc deleted in the canvas is deleted in the folder). The agent has `docs`/`write_doc` (no Note, no check).
 - **Designs let go** (Kaspar, 2026-12-04: "a bunch of designs that I went through but the last version does not use"):
-  monet.json `let_go`, set only at the person's door (`PUT …/p/<project>/let-go`, `Project.set_let_go`; `keep` leaves it
-  as the server has it). A Note let go stays in the draft and the folder, is marked `let_go` in status, is skipped by
+  monet.json `let_go`, set by the person (`PUT …/p/<project>/let-go`) or the agent (the tool `let_go`, `monet.py let-go`,
+  Kaspar 2026-12-04: with what only those use), never to the main by the agent (`set_let_go(by="agent")`: a save always
+  checks the whole main design), never from a folder (`keep` leaves it as the server has it). A Note let go stays in the draft and the folder, is marked `let_go` in status, is skipped by
   `monet.py build`, and a save neither waits for it nor checks it (`_versioned` leaves it out of the version). What a
   kept Note reaches (uses, or its build read) is never let go in effect (`_let_go`), so a version is never without what
   it uses. The canvas lets one go with what only it uses (`letGoWith` in tree.js) and folds them under *Let go* (↺ back).

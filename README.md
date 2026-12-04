@@ -180,9 +180,11 @@ animations, and leaves the old project as it was.
 *let go of all* over *Other designs*), with whatever only they use: they fold away under *Let go*,
 are not built, and a save neither waits for them nor checks them, so the versions after it do not
 have them; the versions before still do, and the files stay in the draft and the folder. ↺ brings
-one back with what it uses. It is the person's alone (`Project.set_let_go`, monet.json `let_go`): a
-save that waits for no Note is no agent's to ask for, and a folder's `monet.json` never sets it. A
-Note a kept one comes to use again is back by that alone.
+one back with what it uses. Your agent can do it too (`monet.py let-go <project> <note>…`, the tool
+`let_go`), with what only those use, but never to the project's main: what a save checks is always
+the whole main design, since nothing a kept Note uses can be let go. A folder's `monet.json` never
+sets it (`Project.set_let_go`, monet.json `let_go`). A Note a kept one comes to use again is back by
+that alone.
 
 ```python
 GROUND = "rails"

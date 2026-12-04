@@ -772,11 +772,12 @@ class Project:
     def let_go(self) -> list[str]:
         return sorted(self._let_go(self._uses()))
 
-    def set_let_go(self, names, gone: bool = True) -> dict:
-        """The person lets go of designs they went through (gone) or brings them back. The person's door only: a Note let
-        go is not built, saving does not wait for it and its checks, and the versions saved after it do not have it (the
-        ones before keep it; its file stays in the draft and in the folder). Refused while a Note that is kept uses one;
-        what one brought back uses comes back with it."""
+    def set_let_go(self, names, gone: bool = True, by: str = "user", whole: bool = False) -> dict:
+        """Designs gone through, let go of (gone), or brought back. A Note let go is not built, saving does not wait for
+        it and its checks, and the versions saved after it do not have it (the ones before keep it; its file stays in
+        the draft and in the folder). Refused while a Note that is kept uses one, so what is kept is checked as before;
+        what one brought back uses comes back with it. whole: with what only they use (`let_go_with`). The agent
+        (by="agent") may do it too, but never to the project's main: there is always a design that a save checks."""
         names = {str(n) for n in names or []}
         with self.lock:
             uses = self._uses()
@@ -785,6 +786,11 @@ class Project:
                 raise Problem(f"no Note {', '.join(map(repr, unknown))} in {self.name}" if unknown else "name the Notes to let go of or bring back", 404 if unknown else 400)
             now = self._let_go(uses)
             if gone:
+                if whole:
+                    names = self._with(uses, now, names)
+                main = (self.status()["main"] or {}).get("note")
+                if by == "agent" and main in names:
+                    raise Problem(f"{main} is the main of {self.name}: only the person lets go of it, in the canvas", 403)
                 after = now | names
                 held = {n: sorted(k for k in uses if k not in after and n in uses[k]) for n in sorted(names)}
                 held = {n: by for n, by in held.items() if by}
@@ -807,6 +813,29 @@ class Project:
             (self.dir / "monet.json").write_text(json.dumps(settings, indent=1) + "\n")
             self.touch()
             return {"let_go": sorted(after)}
+
+    @staticmethod
+    def _with(uses: dict, now: set, names: set) -> set:
+        """These and what they use, all the way down, that no Note kept still uses (canvas/tree.js letGoWith, the same)."""
+        kept = {n: u for n, u in uses.items() if n not in now}
+        take, todo = set(), [n for n in names if n in kept]
+        while todo:
+            n = todo.pop()
+            if n not in take:
+                take.add(n)
+                todo.extend(u for u in kept[n] if u in kept)
+        again = True
+        while again:
+            again = False
+            for n in sorted(take - names):
+                if any(n in u for k, u in kept.items() if k not in take):
+                    take.discard(n)
+                    again = True
+        return take | names
+
+    def let_go_with(self, names) -> list[str]:
+        uses = self._uses()
+        return sorted(self._with(uses, self._let_go(uses), {str(n) for n in names or []}))
 
     def _versioned(self, gone: set) -> list[Path]:
         """The files a version keeps of the draft: every Note and module with its checks, but none let go, and the settings."""
@@ -973,7 +1002,7 @@ class Project:
                 except Problem as e:
                     say.append(str(e))
                 if sorted(doc.get("let_go") or []) != sorted(now.get("let_go") or []):
-                    say.append("let_go: which designs are let go is the person's, in the canvas: left as it is here")
+                    say.append("let_go: designs are let go of with the tool let_go (or by the person in the canvas), never from a folder: left as it is here")
                 say += [f"{k}: not a setting Monet keeps" for k in doc if k not in ("printer", "material", "looks", "animations", "studies", "repository", "let_go")]
             elif (m := re.fullmatch(rf"({_NOTE})\.checks\.json", name)) and isinstance(doc, dict) and isinstance(doc.get("checks"), list):
                 note = m.group(1)

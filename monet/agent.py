@@ -9,7 +9,7 @@ There was a second way in, MCP (/w/<agent key>/mcp): taken out on 2026-11-14 (Ka
 to build, so it has monet.py, and the connectors were one more thing to explain and to keep.
 
 What is deliberately not here: changing or removing a check, acknowledging a load check,
-deleting a Note. Those are the user's, in the canvas. The canvas they have open the agent
+deleting a Note, letting go of a project's main. Those are the user's, in the canvas. The canvas they have open the agent
 may look at and take somewhere (screen, view, goto), never run code in: a change is made
 here, through the server and its rules, not as the person in their page.
 """
@@ -449,6 +449,19 @@ def add_check(c: Caller, project: str, note: str, what: str, min: float | None =
     return {"added": added, "report": p.report(note)}
 
 
+def let_go(c: Caller, project: str, notes: list, back: bool = False) -> dict:
+    """Let go of designs the project went through and its main no longer uses, with what only they use (back: bring
+    them back, with what they use). A Note let go stays in the draft and the folder but is not built, a save neither
+    waits for it nor checks it, and the versions saved after it do not have it (the ones before keep it). Refused for
+    a Note one that is kept uses, and for the project's main. Tell the person what you let go of: they see it under
+    Let go in the canvas's tree, and bring one back with ↺."""
+    if not isinstance(notes, list) or not all(isinstance(n, str) for n in notes):
+        raise Problem("notes is a list of Note names")
+    p = c.ws.project(project)
+    got = p.set_let_go(notes, not back, by="agent", whole=True)
+    return {**got, "canvas": c.canvas(project)}
+
+
 def load_check(c: Caller, project: str, note: str) -> dict:
     """Semmelweis: rebuild the saved Note from its saved source and compare with what was saved. green: identical.
     yellow: within print tolerance (usually a library update): tell the user. red: something changed: do not edit,
@@ -494,7 +507,7 @@ def export(c: Caller, project: str, note: str, format: str = "3mf", version: str
 
 
 TOOLS = {f.__name__: f for f in (guide, status, new_project, set_profile, brief, write_brief, docs, write_doc, kept, keep, read_note, write_note, sources, check, look, pose, reach,
-                                 animate, bom, selection, add_check, load_check, save, versions, diff, export,
+                                 animate, bom, selection, add_check, let_go, load_check, save, versions, diff, export,
                                  screen, goto, view)}
 READ_ONLY = {"guide", "status", "brief", "docs", "kept", "read_note", "sources", "check", "look", "pose", "reach", "bom", "selection",
              "load_check", "versions", "diff", "export", "screen", "view"}

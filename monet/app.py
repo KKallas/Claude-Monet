@@ -301,7 +301,7 @@ successful save: the history is theirs.
 
 - `GET {base}/w/KEY/agent` lists the tools as JSON.
 - What only the person can do, logged in at their canvas: change or remove a check, acknowledge a load check,
-  delete a Note, let go of a design or bring one back. The agent key does not open those.
+  delete a Note, let go of the project's main. The agent key does not open those.
 - Source: {version()["source"]} ({version()["license"]}).
 """
 
@@ -763,8 +763,7 @@ def create_app(storage: str | Path, data: str | Path | None = None, max_users: i
 
     def put_let_go(request, ws, body):
         """Designs the person went through and let go of ({notes, let_go: true}), or brought back (let_go: false): not
-        built, not waited for by a save, not in the versions after it. The person's door only: a save that waits for
-        no Note and none of its checks is theirs to ask for."""
+        built, not waited for by a save, not in the versions after it. The main too, which the agent's let_go may not."""
         p = ws.project(request.path_params["project"])
         got = p.set_let_go(body.get("notes") or [], body.get("let_go", True) is not False)
         store.log(type="let-go", user=request.state.owner["username"], project=p.name, notes=got["let_go"], who=request.state.me["username"])

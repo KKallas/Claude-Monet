@@ -31,7 +31,7 @@ Cowork, Codex and the like): building runs there. Your tools, in whichever form 
   The link looks like `https://host/w/AbC123…`. The script needs nothing but Python; for building it runs `uv`.
   The tools (`monet.py tool <name> '{…}'`, or its own commands): `guide`, `status`, `new_project`,
   `set_profile`, `brief`, `write_brief`, `docs`, `write_doc`, `read_note`, `write_note`, `sources`, `check`, `look`, `pose`, `reach`, `animate`,
-  `bom`, `selection`, `add_check`, `load_check`, `save`, `versions`, `diff`,
+  `bom`, `selection`, `add_check`, `let_go`, `load_check`, `save`, `versions`, `diff`,
   `export`, and for the canvas the user has open: `screen`, `goto`, `view`.
 - **No shell**: you cannot build, so you cannot change a part. Say so once, and ask the user for a
   harness with a shell (there is no MCP connector any more: it was taken out).
@@ -269,14 +269,20 @@ pull`, `git init`), never the folder of the one it came from. Its main is the No
 
 ## Designs let go
 
-The person lets go of a design they went through and do not use any more, in the canvas (the tree's
-**Let go**); you cannot, and you cannot bring one back. In `status(project)` such a row has
-`let_go: true`: it is **not built** (`monet.py build` skips it), a `save` does not wait for it or its
-checks, and the versions saved after it do not have it (the ones before still do). Its file stays in
-the folder: do not delete it, and do not work on it unless the person brings it back. If a Note you
-keep starts using one (an import, a `PLACED`), it is back by that alone, and built and waited for again;
-`let_go` in `monet.json` is the person's, and `keep` leaves it as the server has it. Asked to clean a
-project up, say which designs the main does not use and ask the person to let them go.
+A design the project went through and its main no longer uses can be let go of: by the person in
+the canvas (the tree's **Let go**), or by you, `monet.py let-go <project> <note>…` (the tool
+`let_go`), which takes what only those Notes use along (`--back` brings them back, with what they
+use). In `status(project)` such a row has `let_go: true`: it is **not built** (`monet.py build` skips
+it), a `save` does not wait for it or its checks, and the versions saved after it do not have it (the
+ones before still do). Its file stays in the folder: do not delete it, and do not work on it unless
+it is brought back. What a kept Note uses cannot be let go, and **the main never by you**: what a
+save checks is always the whole main design.
+
+Let go only what the person asked you to, or what they agreed to when you named it: say which designs
+the main does not use, and why each can go. **Never let go of a Note to get a save past a red check
+or a build**: that is loosening a check by another name. Tell them what you let go of; they see it
+under Let go and bring one back with ↺. If a Note you keep starts using one (an import, a `PLACED`),
+it is back by that alone. `let_go` in `monet.json` is never taken from a folder (`keep` leaves it).
 
 ## The loop
 

@@ -429,9 +429,12 @@ def test_designs_let_go_are_not_waited_for_or_saved_and_come_back(ws):
     assert not (p.vdir / "0002" / "mg400_blocks.py").exists() and not (p.vdir / "0002" / "mg400.checks.json").exists()
     assert (p.vdir / "0001" / "mg400_blocks.py").exists()      # the version before keeps it
     assert p.save("again")["unchanged"]
-    # a folder never lets go of anything, nor brings one back: that is the person's
+    # a folder never lets go of anything, nor brings one back: that is the tool's or the canvas's
     got = p.keep({"monet.json": json.dumps({**p.settings, "let_go": []})})
-    assert "the person's" in got["left"]["monet.json"][0] and p.let_go() == ["mg400", "mg400_blocks", "mg400_mesh"]
+    assert "never from a folder" in got["left"]["monet.json"][0] and p.let_go() == ["mg400", "mg400_blocks", "mg400_mesh"]
+    with pytest.raises(Problem, match="rakis is the main"):
+        p.set_let_go(["rakis"], by="agent", whole=True)
+    assert p.let_go_with(["rakis"]) == sorted(set(p.files()) - {"mg400", "mg400_blocks", "mg400_mesh", "placing"})
     assert p.keep({"monet.json": json.dumps(p.settings)})["left"] == {}
     # brought back, with what it uses
     assert p.set_let_go(["mg400"], gone=False) == {"let_go": ["mg400_blocks"]}

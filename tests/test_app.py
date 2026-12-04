@@ -798,16 +798,21 @@ def test_a_motion_study_by_the_person_and_by_the_agent(client, reg):
     assert "lock study" not in client.delete(f"{h}/studies/lock%20study").json()["studies"]
 
 
-def test_a_design_is_let_go_at_the_persons_door_only(client, reg):
-    """Letting go of a design takes it out of what a save waits for: the person's, never the agent's."""
-    h, w = f"/w/{reg['name']}/api/p", f"/w/{reg['id']}"
+def test_a_design_is_let_go_by_the_person_or_the_agent_but_the_main_only_by_the_person(client, reg):
+    """Letting go of a design takes it out of what a save waits for. The agent may (with what only it uses), never
+    the project's main: what a save checks is always the main design. The person may let go of the main too."""
+    h, w = f"/w/{reg['name']}/api/p", f"/w/{reg['id']}/agent"
     assert client.post(f"{h[:-2]}/projects", json={"name": "went-through", "template": "mg400_rakis"}).status_code == 200
-    for path in ("agent/let_go", "agent/set_let_go", "api/p/went-through/let-go"):
-        assert client.post(f"{w}/{path}", json={"project": "went-through", "notes": ["mg400_blocks"]}).status_code in (404, 405)
-        assert client.put(f"{w}/{path}", json={"notes": ["mg400_blocks"]}).status_code in (404, 405)
+    assert client.put(f"/w/{reg['id']}/api/p/went-through/let-go", json={"notes": ["mg400"]}).status_code == 404      # the person's route
     assert client.put(f"{h}/went-through/let-go", json={"notes": ["rakis_common"]}).status_code == 409
     assert client.put(f"{h}/went-through/let-go", json={"notes": ["mg400_blocks"]}).json() == {"let_go": ["mg400_blocks"]}
-    rows = client.post(f"{w}/agent/status", json={"project": "went-through"}).json()["notes"]
-    assert [n["name"] for n in rows if n.get("let_go")] == ["mg400_blocks"]      # the agent sees it, and builds it not
-    assert client.put(f"{h}/went-through/let-go", json={"notes": ["mg400_blocks"], "let_go": False}).json() == {"let_go": []}
+    got = client.post(f"{w}/let_go", json={"project": "went-through", "notes": ["mg400"]}).json()
+    assert got["let_go"] == ["mg400", "mg400_blocks", "mg400_mesh"]      # with what only it uses
+    main = client.post(f"{w}/let_go", json={"project": "went-through", "notes": ["rakis"]})
+    assert main.status_code == 403 and "only the person" in main.json()["error"]
+    assert client.post(f"{w}/let_go", json={"project": "went-through", "notes": ["grid_pos_0"]}).status_code == 409    # rakis uses it
+    rows = client.post(f"{w}/status", json={"project": "went-through"}).json()["notes"]
+    assert sorted(n["name"] for n in rows if n.get("let_go")) == ["mg400", "mg400_blocks", "mg400_mesh"]
+    assert client.post(f"{w}/let_go", json={"project": "went-through", "notes": ["mg400"], "back": True}).json()["let_go"] == ["mg400_blocks"]
+    assert "rakis" in client.put(f"{h}/went-through/let-go", json={"notes": ["rakis"]}).json()["let_go"]          # the person may
     assert client.delete(f"{h}/went-through").status_code == 200
