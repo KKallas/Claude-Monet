@@ -80,7 +80,7 @@ wrong:
   No git on the server.
 - **The agent's door has no tool to change or remove a check, acknowledge a load check,
   delete a Note, or delete a project or bring one in from an archive** (an archive carries
-  checks). Those are routes of the canvas API only. Keep it that way. That is also why the agent
+  checks; making a project of a design is not that: its checks are this project's own, copied as they are). Those are routes of the canvas API only. Keep it that way. That is also why the agent
   runs **no code in the person's canvas** (Adam Designer's `page` was left out on purpose, Kaspar
   2026-10-25): code in a logged-in page is the person, and no route could tell it apart. The agent
   edits at file level through its tools; the page answers only `screen`, `goto` and `view`.
@@ -185,7 +185,9 @@ wrong:
 - **One design, one project; its main is the Note named as the project** (Kaspar, 2026-11-11): no setting and no star.
   `status()` gives each row's `uses` (imports and `PLACED`) and the project's `main` (`workspace.main_of`: that Note, else a
   guess, `named: False`); `canvas/tree.js` makes the side panel's tree from them, the same in every room. Making a project
-  of another design (`Workspace.project_of`) carries checks, so it is a route of the canvas API only.
+  of another design (`Workspace.project_of`) is the person's ⇱ and, since issue 12 (Kaspar, 2026-12-04), the agent's
+  `project_of` too: its checks are copied as they are from this workspace's own project (never an archive's), and the
+  agent can change or remove none of them there either. Only when the person asked or agreed (the skill says so).
 - **The Docs room** (Kaspar, 2026-11-19: "simple editor .md and scripts … formatted .md while editing in the same
   window"): a fifth tab, `S.docs` lying over the room it was opened from (so the poll's `open()` goes on under it),
   in place of the brief's dialog (brief.js is gone). `canvas/docs.js` with CodeMirror 6 (`canvas/editor.js`, loaded on

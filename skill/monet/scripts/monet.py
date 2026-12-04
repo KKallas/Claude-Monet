@@ -29,6 +29,8 @@ builder with uv: https://docs.astral.sh/uv/).
                                              ("none" takes the animation away)
     monet.py bom <project> <note> [out.csv]  the bill of materials; with out.csv, also as a spreadsheet
     monet.py save <project> "message"        then: git add -A && git commit
+    monet.py project-of <project> <note>     make a project of a design (named as the Note, its main), with all
+                                             it uses and their checks; the project it came from stays as it was
     monet.py let-go <project> <note>… [--back]   let go of designs the main no longer uses, with what only they
                                              use: not built, not saved after this (--back: bring them back)
     monet.py export <project> <note> <3mf|stl|step|glb> [out]
@@ -372,6 +374,9 @@ def main(argv):
         if r.get("saved"):
             print(f'\nnow commit:  git add -A && git commit -m "v{r["version"]}: {r["message"]}"')
         sys.exit(0 if r.get("saved") else 1)
+    elif cmd == "project-of":
+        r = call("project_of", project=a[0], note=a[1])
+        print(f"made the project {r['project']} of {a[1]} in {a[0]}: {', '.join(r['notes'])}\n{r['canvas']}")
     elif cmd == "let-go":
         names = [n for n in a[1:] if n != "--back"]
         r = call("let_go", project=a[0], notes=names, back="--back" in a)

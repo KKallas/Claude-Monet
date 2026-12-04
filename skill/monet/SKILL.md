@@ -31,7 +31,7 @@ Cowork, Codex and the like): building runs there. Your tools, in whichever form 
   The link looks like `https://host/w/AbC123…`. The script needs nothing but Python; for building it runs `uv`.
   The tools (`monet.py tool <name> '{…}'`, or its own commands): `guide`, `status`, `new_project`,
   `set_profile`, `brief`, `write_brief`, `docs`, `write_doc`, `read_note`, `write_note`, `sources`, `check`, `look`, `pose`, `reach`, `animate`,
-  `bom`, `selection`, `add_check`, `let_go`, `load_check`, `save`, `versions`, `diff`,
+  `bom`, `selection`, `add_check`, `let_go`, `project_of`, `load_check`, `save`, `versions`, `diff`,
   `export`, and for the canvas the user has open: `screen`, `goto`, `view`.
 - **No shell**: you cannot build, so you cannot change a part. Say so once, and ask the user for a
   harness with a shell (there is no MCP connector any more: it was taken out).
@@ -249,11 +249,15 @@ Without it, everything is as this skill says: `pull`, edit, `push`.
 
 ## A project that is a copy
 
-The person copies a project in the canvas; you cannot (a copy carries checks). What it needs
-depends on how it was made, and `status(project)` says it either way: build what is `stale` or
-`unbuilt`, nothing else.
+The person copies a project in the canvas; you cannot copy or upload a whole project (an archive
+carries checks). You can make a project of one design, as the person's ⇱ on it in the tree does:
+`monet.py project-of <project> <note>` (the tool `project_of`), only when the person asked for it or
+agreed when you named it ("make the new machine the main design": it is named as that Note, which is
+its main). Its checks are copied as they are, and you still cannot change or remove one there. What a
+new project needs depends on how it was made, and `status(project)` says it either way: build what is
+`stale` or `unbuilt`, nothing else.
 
-- **Made a project of a Note** (the click on a design in the tree): its Notes, the modules and
+- **Made a project of a Note** (the click on a design in the tree, or `project_of`): its Notes, the modules and
   Notes they use, their checks, their builds, animations and looks come along. A build is current
   by the files it read, not by the project's name, so **nothing needs building** unless it was
   already stale in the project it came from. It starts with **no saved versions**: `load_check`
@@ -276,7 +280,7 @@ use). In `status(project)` such a row has `let_go: true`: it is **not built** (`
 it), a `save` does not wait for it or its checks, and the versions saved after it do not have it (the
 ones before still do). Its file stays in the folder: do not delete it, and do not work on it unless
 it is brought back. What a kept Note uses cannot be let go, and **the main never by you**: what a
-save checks is always the whole main design.
+save checks is always the whole main design. A design that imports the main does not take it along.
 
 Let go only what the person asked you to, or what they agreed to when you named it: say which designs
 the main does not use, and why each can go. **Never let go of a Note to get a save past a red check

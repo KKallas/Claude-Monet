@@ -33,12 +33,16 @@ export function noteTree(list, main) {
 }
 
 // What letting go of these designs takes with them: they, and what they use (Notes and modules, all the way down) that
-// no Note kept still uses. Asked of the rows as status gives them; the server refuses what a kept Note uses.
-export function letGoWith(list, names) {
+// no Note kept still uses; never the main (`main`, a design that imports it does not make it its own), unless it is
+// named itself. Asked of the rows as status gives them; the server refuses what a kept Note uses (Project._with).
+export function letGoWith(list, names, main = null) {
   const kept = new Map((list ?? []).filter((r) => !r.let_go).map((r) => [r.name, r.uses ?? []]));
   const take = new Set();
   const todo = names.filter((n) => kept.has(n));
-  while (todo.length) { const n = todo.pop(); if (!take.has(n)) { take.add(n); todo.push(...(kept.get(n) ?? []).filter((u) => kept.has(u))); } }
+  while (todo.length) {
+    const n = todo.pop();
+    if (!take.has(n)) { take.add(n); todo.push(...(kept.get(n) ?? []).filter((u) => kept.has(u) && (u !== main || names.includes(u)))); }
+  }
   for (let again = true; again;) {      // what a Note that stays uses, stays (and so does what that uses)
     again = false;
     for (const n of take) {

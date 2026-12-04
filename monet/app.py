@@ -326,7 +326,8 @@ def create_app(storage: str | Path, data: str | Path | None = None, max_users: i
         """What an agent changed, or tried in the canvas: in the audit log, for the admin's eye."""
         def told(tool, args, result):
             store.log(type="agent", user=owner["username"], tool=tool, project=args.get("project") or args.get("name"), note=args.get("note"),
-                      **({"version": result["version"]} if tool == "save" and result.get("saved") else {}))
+                      **({"version": result["version"]} if tool == "save" and result.get("saved") else {}),
+                      **({"made": result["project"]} if tool == "project_of" else {}))
         return told
 
     def me(request: Request) -> dict | None:
@@ -650,7 +651,8 @@ def create_app(storage: str | Path, data: str | Path | None = None, max_users: i
         return {"deleted": name, "projects": ws.projects()}
 
     def project_of(request, ws, body):
-        """A design of this project made a project of its own, named as its Note (it carries checks: the user's door)."""
+        """A design of this project made a project of its own, named as its Note, its checks copied as they are (the
+        agent's project_of does the same: no check can be changed or removed at its door, in the new project either)."""
         source, top = request.path_params["project"], str(body.get("note") or "")
         p = ws.project_of(source, top)
         store.log(type="project-of", user=request.state.owner["username"], project=p.name, source=source, who=request.state.me["username"])

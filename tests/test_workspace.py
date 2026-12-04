@@ -2,6 +2,7 @@
 stops the agent, nothing is built on the server (the agent builds and uploads), and there are only so many
 workspaces."""
 import json
+import uuid
 from pathlib import Path
 
 import pytest
@@ -446,3 +447,15 @@ def test_designs_let_go_are_not_waited_for_or_saved_and_come_back(ws):
     assert not p.save("uses it")["saved"]      # and so it is waited for again
     p.delete("uses_blocks")
     assert p.let_go() == ["mg400_blocks"]
+
+
+def test_letting_go_of_a_design_that_imports_the_main_leaves_the_main(workspaces):
+    """Issue 12: a design that imports the main does not make the main its own. Letting it go takes what only it
+    uses, never the main or what the main uses; the main goes only when it is named itself (by the person)."""
+    p = workspaces.of(str(uuid.uuid4()), "issue12").create_project("rakis", "mg400_rakis")      # its main named, as solo45's
+    p.write("gantry", "import rakis\nimport mg400_blocks\nfrom build123d import Box\n\n\ndef build():\n    return Box(1, 1, 1)\n", agent=True)
+    assert p.status()["main"] == {"note": "rakis", "named": True}
+    assert p.let_go_with(["gantry"]) == ["gantry", "mg400_blocks"]
+    assert p.set_let_go(["gantry"], by="agent", whole=True) == {"let_go": ["gantry", "mg400_blocks"]}
+    assert p.set_let_go(["mg400"], by="agent", whole=True)["let_go"] == ["gantry", "mg400", "mg400_blocks", "mg400_mesh"]
+    assert "rakis" in p.let_go_with(["rakis"]) and "rakis_common" in p.let_go_with(["rakis"])

@@ -173,8 +173,9 @@ each imports and what its `PLACED` puts in it (read with `ast`, nothing run), th
 apart. What nothing uses sits below as *Other designs*; until there is a Note of the project's
 name, the server guesses the design with the most under it (`workspace.main_of`) and the canvas
 says it is a guess. The person makes a project of another design with one click (⇱,
-`Workspace.project_of`): it takes that Note, everything it uses, their checks, current builds and
-animations, and leaves the old project as it was.
+`Workspace.project_of`), or asks the agent to (`monet.py project-of <project> <note>`): it takes that
+Note, everything it uses, their checks as they are, current builds and animations, and leaves the old
+project as it was.
 
 **Designs let go.** The ones you went through and the main no longer uses are let go (⤓ on one, or
 *let go of all* over *Other designs*), with whatever only they use: they fold away under *Let go*,

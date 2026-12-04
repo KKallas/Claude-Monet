@@ -816,3 +816,23 @@ def test_a_design_is_let_go_by_the_person_or_the_agent_but_the_main_only_by_the_
     assert client.post(f"{w}/let_go", json={"project": "went-through", "notes": ["mg400"], "back": True}).json()["let_go"] == ["mg400_blocks"]
     assert "rakis" in client.put(f"{h}/went-through/let-go", json={"notes": ["rakis"]}).json()["let_go"]          # the person may
     assert client.delete(f"{h}/went-through").status_code == 200
+
+
+def test_the_agent_makes_a_project_of_a_design(client, reg, app):
+    """Issue 12: as the person's ⇱. Named as the Note, its main; checks copied as they are (and at the agent's door
+    still not changed); the project it came from as it was; written down in the log with what was made."""
+    h, w = f"/w/{reg['name']}/api/p", f"/w/{reg['id']}/agent"
+    assert client.post(f"{h[:-2]}/projects", json={"name": "two-machines", "template": "mg400_rakis"}).status_code == 200
+    got = client.post(f"{w}/project_of", json={"project": "two-machines", "note": "mg400"}).json()
+    assert got["project"] == "mg400" and set(got["notes"]) == {"mg400", "mg400_mesh"} and got["canvas"].endswith("#mg400/mg400")
+    st = client.post(f"{w}/status", json={"project": "mg400"}).json()
+    assert st["main"] == {"note": "mg400", "named": True} and st["version"] is None
+    assert {n["state"] for n in st["notes"] if n["kind"] != "module"} == {"built"}
+    kept = client.post(f"{w}/kept", json={"project": "mg400"}).json()["files"]
+    assert json.loads(kept["mg400.checks.json"]) == json.loads(client.post(f"{w}/kept", json={"project": "two-machines"}).json()["files"]["mg400.checks.json"])
+    assert client.post(f"{w}/project_of", json={"project": "two-machines", "note": "mg400"}).status_code == 409      # there is one already
+    assert "mg400" in [n["name"] for n in client.post(f"{w}/status", json={"project": "two-machines"}).json()["notes"]]
+    log = [json.loads(line) for line in (app.state.store.dir / "log.jsonl").read_text().splitlines()]
+    assert any(e.get("tool") == "project_of" and e.get("made") == "mg400" for e in log)
+    for name in ("mg400", "two-machines"):
+        assert client.delete(f"{h}/{name}").status_code == 200

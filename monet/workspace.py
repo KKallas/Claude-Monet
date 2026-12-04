@@ -786,9 +786,9 @@ class Project:
                 raise Problem(f"no Note {', '.join(map(repr, unknown))} in {self.name}" if unknown else "name the Notes to let go of or bring back", 404 if unknown else 400)
             now = self._let_go(uses)
             if gone:
-                if whole:
-                    names = self._with(uses, now, names)
                 main = (self.status()["main"] or {}).get("note")
+                if whole:
+                    names = self._with(uses, now, names, main)
                 if by == "agent" and main in names:
                     raise Problem(f"{main} is the main of {self.name}: only the person lets go of it, in the canvas", 403)
                 after = now | names
@@ -815,15 +815,17 @@ class Project:
             return {"let_go": sorted(after)}
 
     @staticmethod
-    def _with(uses: dict, now: set, names: set) -> set:
-        """These and what they use, all the way down, that no Note kept still uses (canvas/tree.js letGoWith, the same)."""
+    def _with(uses: dict, now: set, names: set, main: str | None = None) -> set:
+        """These and what they use, all the way down, that no Note kept still uses (canvas/tree.js letGoWith, the same).
+        The main is never taken along (a design that imports it does not make it its own), nor what it uses: only when
+        it is named itself."""
         kept = {n: u for n, u in uses.items() if n not in now}
         take, todo = set(), [n for n in names if n in kept]
         while todo:
             n = todo.pop()
             if n not in take:
                 take.add(n)
-                todo.extend(u for u in kept[n] if u in kept)
+                todo.extend(u for u in kept[n] if u in kept and (u != main or u in names))
         again = True
         while again:
             again = False
@@ -835,7 +837,7 @@ class Project:
 
     def let_go_with(self, names) -> list[str]:
         uses = self._uses()
-        return sorted(self._with(uses, self._let_go(uses), {str(n) for n in names or []}))
+        return sorted(self._with(uses, self._let_go(uses), {str(n) for n in names or []}, (self.status()["main"] or {}).get("note")))
 
     def _versioned(self, gone: set) -> list[Path]:
         """The files a version keeps of the draft: every Note and module with its checks, but none let go, and the settings."""

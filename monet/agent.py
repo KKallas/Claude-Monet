@@ -9,7 +9,8 @@ There was a second way in, MCP (/w/<agent key>/mcp): taken out on 2026-11-14 (Ka
 to build, so it has monet.py, and the connectors were one more thing to explain and to keep.
 
 What is deliberately not here: changing or removing a check, acknowledging a load check,
-deleting a Note, letting go of a project's main. Those are the user's, in the canvas. The canvas they have open the agent
+deleting a Note, letting go of a project's main, deleting a project or bringing one in from an archive (making a
+project of a design is here: its checks are copied as they are, and here no check can be changed or removed). Those are the user's, in the canvas. The canvas they have open the agent
 may look at and take somewhere (screen, view, goto), never run code in: a change is made
 here, through the server and its rules, not as the person in their page.
 """
@@ -462,6 +463,15 @@ def let_go(c: Caller, project: str, notes: list, back: bool = False) -> dict:
     return {**got, "canvas": c.canvas(project)}
 
 
+def project_of(c: Caller, project: str, note: str) -> dict:
+    """Make a project of one design of this project (as the ⇱ on it in the canvas's tree): named as the Note, which is
+    its main, with every Note and module it uses, their checks as they are, their builds, animations and looks. The
+    project it came from stays as it was; the new one starts with no saved versions. Only when the person asked for it,
+    or agreed when you named it. Then: its own folder (~/monet/ and its name, git init, pull), the brief, a first save."""
+    p = c.ws.project_of(project, str(note or ""))
+    return {"project": p.name, "notes": p.files(), "canvas": c.canvas(p.name, note)}
+
+
 def load_check(c: Caller, project: str, note: str) -> dict:
     """Semmelweis: rebuild the saved Note from its saved source and compare with what was saved. green: identical.
     yellow: within print tolerance (usually a library update): tell the user. red: something changed: do not edit,
@@ -507,7 +517,7 @@ def export(c: Caller, project: str, note: str, format: str = "3mf", version: str
 
 
 TOOLS = {f.__name__: f for f in (guide, status, new_project, set_profile, brief, write_brief, docs, write_doc, kept, keep, read_note, write_note, sources, check, look, pose, reach,
-                                 animate, bom, selection, add_check, let_go, load_check, save, versions, diff, export,
+                                 animate, bom, selection, add_check, let_go, project_of, load_check, save, versions, diff, export,
                                  screen, goto, view)}
 READ_ONLY = {"guide", "status", "brief", "docs", "kept", "read_note", "sources", "check", "look", "pose", "reach", "bom", "selection",
              "load_check", "versions", "diff", "export", "screen", "view"}

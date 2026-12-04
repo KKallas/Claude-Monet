@@ -56,3 +56,10 @@ test('designs let go of are apart, and letting one go takes only what nothing ke
   assert.deepEqual(letGoWith(rows, ['cube', 'orb']), ['caps', 'cosmos', 'cube', 'frame', 'orb', 'skin']);
   assert.deepEqual(letGoWith(rows, ['a']), ['a', 'b']);      // a loop goes together: nothing outside it uses either
 });
+
+test('letting go of a design that imports the main leaves the main, and what it uses', async () => {
+  const { letGoWith } = await import('../canvas/tree.js');
+  const more = [...rows, { name: 'gantry', kind: 'assembly', uses: ['orb', 'caps2'] }, { name: 'caps2', kind: 'note', uses: [] }];
+  assert.deepEqual(letGoWith(more, ['gantry'], 'orb'), ['caps2', 'gantry']);
+  assert.ok(letGoWith(more, ['gantry', 'orb'], 'orb').includes('skin'));      // named itself, it goes with what it uses
+});

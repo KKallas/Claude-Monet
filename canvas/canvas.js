@@ -2513,7 +2513,7 @@ window.addEventListener('keydown', (e) => {
 $('#notes').onclick = async (e) => {
   const go = e.target.closest('[data-letgo]'), back = e.target.closest('[data-bringback]');
   if (go) {
-    const names = go.dataset.letgo.split(' '), all = letGoWith(S.proj?.notes, names), more = all.filter((n) => !names.includes(n));
+    const names = go.dataset.letgo.split(' '), all = letGoWith(S.proj?.notes, names, S.proj?.main?.note), more = all.filter((n) => !names.includes(n));
     const what = names.length === 1 ? names[0] : `${names.length} designs`;
     if (!(await ask(`Let go of ${what}${more.length ? `, with what only ${names.length === 1 ? 'it uses' : 'they use'} (${more.join(', ')})` : ''}? ${all.length === 1 ? 'It is' : 'They are'} put out of the way: not built, and not in the versions saved after this. The versions before keep ${all.length === 1 ? 'it' : 'them'}, the files stay in the folder, and ↺ under Let go brings ${all.length === 1 ? 'it' : 'one'} back.`, { yes: 'Let go' }))) return;
     act(() => api(`/p/${S.project}/let-go`, 'PUT', { notes: all, let_go: true }));
