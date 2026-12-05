@@ -412,12 +412,23 @@ button.docs-file.mats-file { padding-left: 34px; font-size: 12px; font-family: '
 .docs-what { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .docs-dirty { color: var(--warn, #ffb347); }
 #docsNewPath { width: min(420px, 50%); padding: 5px 8px; color: var(--text-bright); background: var(--bg-body); border: 1px solid var(--accent); font: inherit; }
+/* the toolbar of the Docs room, as a word processor's: it writes Markdown's own marks (editor.js format()) */
+.docs-tools { display: flex; align-items: center; gap: 2px; padding: 4px 14px; border-bottom: 1px solid var(--border); background: var(--bg-surface); flex-wrap: wrap; }
+.docs-tools .sp { flex: 1; }
+.docs-fmt { display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.docs-fmt[hidden] { display: none; }
+.docs-fmt button { min-width: 28px; padding: 3px 8px; border: 1px solid transparent; background: transparent; font-weight: 500; }
+.docs-fmt button:hover { background: rgba(94, 246, 255, .07); }
+.docs-fmt button.on { color: var(--accent); background: rgba(94, 246, 255, .12); border-color: rgba(94, 246, 255, .35); }
+.docs-fmt select { padding: 3px 6px; color: var(--text); background: var(--bg-body); border: 1px solid var(--border); font: inherit; font-size: 13px; }
+.docs-sep { width: 1px; height: 18px; margin: 0 6px; background: var(--border); }
 .docs-body { flex: 1; min-height: 0; display: flex; }
 .docs-edit, .docs-read { flex: 1; min-width: 0; min-height: 0; }
 .docs-edit > .cm-editor { height: 100%; }
 .docs-edit[hidden], .docs-read[hidden] { display: none; }
-.docs-read.brief-doc { max-height: none; margin: 0; border: 0; border-radius: 0; padding: 14px 32px 40vh; background: transparent; }
-.docs-plain { width: 100%; height: 100%; box-sizing: border-box; padding: 14px 22px; resize: none; border: 0; outline: 0; color: var(--text); background: transparent; font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.docs-read.brief-doc { max-height: none; margin: 0; border: 0; border-radius: 0; padding: 28px max(40px, calc((100% - 800px) / 2)) 40vh; background: transparent; font-size: var(--docs-font, 14.5px); }
+.docs-read.brief-doc h1 { font-size: 1.9em; } .docs-read.brief-doc h2 { font-size: 1.5em; } .docs-read.brief-doc h3 { font-size: 1.25em; } .docs-read.brief-doc :is(h4, h5, h6) { font-size: 1.08em; }
+.docs-plain { width: 100%; height: 100%; box-sizing: border-box; padding: 14px 22px; resize: none; border: 0; outline: 0; color: var(--text); background: transparent; font: var(--docs-font, 13px)/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 #docsList { display: flex; flex-direction: column; gap: 1px; padding-bottom: 10px; }
 .docs-group { padding: 10px 14px 3px; color: var(--text-muted); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; cursor: default; }
 .docs-monet summary { cursor: pointer; list-style: none; } .docs-monet summary::-webkit-details-marker { display: none; }

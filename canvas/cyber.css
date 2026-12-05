@@ -349,3 +349,7 @@
 [data-skin="cyber"] button.docs-file.on { color: var(--cyan); border-left-color: var(--cyan); background: rgba(94, 246, 255, .08); }
 [data-skin="cyber"] .docs-path { font-family: 'Share Tech Mono', ui-monospace, monospace; letter-spacing: 0; }
 [data-skin="cyber"] .docs-bar { background: var(--glass), var(--bg-elevated); }
+[data-skin="cyber"] .docs-tools { background: var(--glass), var(--bg-elevated); }
+[data-skin="cyber"] .docs-fmt button { clip-path: none; box-shadow: none; text-transform: none; letter-spacing: 0; border-color: transparent; background: transparent; font-weight: 500; }
+[data-skin="cyber"] .docs-fmt button:hover { color: var(--cyan); background: rgba(94, 246, 255, .07); }
+[data-skin="cyber"] .docs-fmt button.on { color: var(--cyan); border-color: rgba(94, 246, 255, .4); background: rgba(94, 246, 255, .12); }

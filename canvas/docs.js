@@ -7,7 +7,7 @@
 // What is typed and not saved is kept in this browser (localStorage) with the version it was typed over, so leaving the
 // room or the page loses nothing; Save sends that version along, and a file changed meanwhile (by the agent, in another
 // window) is not written over unasked.
-import { esc, markdown } from './markdown.js';
+import { esc, markdown, target } from './markdown.js';
 
 const SEG = '[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}';
 const DOC_RE = new RegExp(`^(?:(?:\\.claude|${SEG})/)?(?:${SEG}/){0,2}${SEG}\\.md$`);
@@ -27,13 +27,14 @@ const store = {
   set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } },
 };
 const pathUrl = (p) => p.split('/').map(encodeURIComponent).join('/');
+const FONTS = [11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28];      // the letters' sizes, A−/A+ (as the terminal's)
 
 /** A plain textarea with the editor's face, for when the editor cannot be fetched (offline, the CDN away). */
 function plainEditor(parent, hooks) {
   const ta = parent.appendChild(Object.assign(document.createElement('textarea'), { className: 'docs-plain', spellcheck: false }));
   ta.oninput = () => hooks.changed?.(ta.value);
   ta.onkeydown = (e) => { if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); hooks.save?.(); } };
-  return { get text() { return ta.value; }, set(text, _k, readonly) { ta.value = text; ta.readOnly = !!readonly; ta.scrollTop = 0; }, focus() { ta.focus(); } };
+  return { get text() { return ta.value; }, set(text, _k, readonly) { ta.value = text; ta.readOnly = !!readonly; ta.scrollTop = 0; }, focus() { ta.focus(); }, resized() {} };
 }
 
 /** hooks: { project(), call(path, method, body) → {status, data}, ask(text, {yes, no, danger}), tell(text),
@@ -48,15 +49,62 @@ export function createDocs(room, list, hooks) {
       <button id="docsDelete" title="take this doc out of the project (Monet local takes it out of the folder too)">Delete</button>
       <button class="primary" id="docsSave" title="save (Ctrl/⌘-S)">Save</button>
     </div>
+    <div class="docs-tools" id="docsTools">
+      <span class="docs-fmt" id="docsFmt">
+        <button data-do="undo" title="undo (⌘/Ctrl-Z)">↶</button><button data-do="redo" title="redo (⇧⌘/Ctrl-Z)">↷</button><span class="docs-sep"></span>
+        <select id="docsStyle" title="the paragraph's style (⌘/Ctrl-Alt-0 plain, -1…-4 headings)">
+          <option value="p">Normal text</option><option value="h1">Heading 1</option><option value="h2">Heading 2</option><option value="h3">Heading 3</option>
+          <option value="h4">Heading 4</option><option value="h5">Heading 5</option><option value="h6">Heading 6</option>
+          <option value="quote">Quote</option><option value="code_block">Code block</option>
+          <option value="ul" hidden>Bulleted list</option><option value="ol" hidden>Numbered list</option><option value="task" hidden>Checklist</option></select><span class="docs-sep"></span>
+        <button data-do="strong" title="bold (⌘/Ctrl-B): **words**"><b>B</b></button>
+        <button data-do="em" title="italic (⌘/Ctrl-I): *words*"><em>I</em></button>
+        <button data-do="strike" title="struck through (⇧⌘/Ctrl-X): ~~words~~"><s>S</s></button>
+        <button data-do="code" title="code (⌘/Ctrl-E): \`words\`">&lt;/&gt;</button>
+        <button data-do="link" title="link (⌘/Ctrl-K): [words](address). Pasting an address over selected words makes one too; ⌘/Ctrl-click opens it">Link</button><span class="docs-sep"></span>
+        <button data-do="ul" title="bulleted list (⇧⌘/Ctrl-8): - item">• List</button>
+        <button data-do="ol" title="numbered list (⇧⌘/Ctrl-7): 1. item">1. List</button>
+        <button data-do="task" title="checklist (⇧⌘/Ctrl-9): - [ ] item; click a box to tick it">☐ Tasks</button>
+        <button data-do="rule" title="a line across the page: ---">―</button>
+      </span><span class="sp"></span>
+      <span class="term-size docs-size" title="how big the letters are (kept in this browser)"><button data-do="smaller">A−</button><b></b><button data-do="bigger">A+</button></span>
+    </div>
     <div class="docs-body"><div class="docs-edit" id="docsEdit"></div><div class="docs-read brief-doc" id="docsReadView" hidden></div></div>`;
   const $ = (s) => room.querySelector(s);
   let editor = null, loading = null, project = null, docs = [], notes = [], manual = null, cur = null, dirty = false, reading = false, elsewhere = false, timer = 0;
   const draftKey = (c = cur) => `monet.draft.${project}.${c.kind}.${c.path}`;
   const kindOf = (path) => (path.endsWith('.py') ? 'py' : 'md');
+  let font = 14;
+  try { font = Number(localStorage.getItem('monet.docs.font')) || font; } catch { /* the default */ }
+
+  /** The letters a size bigger or smaller (or as kept), in the editor and in Read alike. */
+  function letters(step = 0) {
+    const i = FONTS.findIndex((f) => f >= font);
+    font = FONTS[Math.max(0, Math.min(FONTS.length - 1, (i < 0 ? FONTS.length - 1 : i) + step))];
+    try { localStorage.setItem('monet.docs.font', String(font)); } catch { /* not kept */ }
+    $('.docs-size b').textContent = font;
+    $('.docs-body').style.setProperty('--docs-font', `${font}px`);
+    editor?.resized?.();
+  }
+
+  /** The toolbar follows the cursor: the paragraph's style, and which formats it is in. */
+  function moved(f) {
+    $('#docsStyle').value = f.block;
+    for (const k of ['strong', 'em', 'strike', 'code', 'link', 'ul', 'ol', 'task']) {
+      room.querySelector(`.docs-fmt [data-do="${k}"]`)?.classList.toggle('on', k === f.block || !!f[k]);
+    }
+  }
+
+  /** A link ⌘/Ctrl-clicked in the editor: another doc of the project opens here, an address in a new tab. */
+  function follow(url) {
+    const to = target(url, cur?.kind === 'doc' ? cur.path : '');
+    if (to?.doc != null) openFile(cur?.kind === 'manual' && manual?.some((f) => f.path === to.doc) ? 'manual' : 'doc', to.doc);
+    else if (to?.href) window.open(to.href, '_blank', 'noopener,noreferrer');
+  }
 
   async function ready() {
     if (editor) return editor;
-    loading ??= import('./editor.js').then((m) => m.makeEditor($('#docsEdit'), { changed, save }))
+    loading ??= import('./editor.js').then((m) => m.makeEditor($('#docsEdit'), { changed, save, moved, follow }))
       .catch(() => { hooks.notice('the editor could not be fetched: a plain one meanwhile'); return plainEditor($('#docsEdit'), { changed, save }); });
     editor = await loading;
     return editor;
@@ -83,6 +131,7 @@ export function createDocs(room, list, hooks) {
     $('#docsDelete').hidden = !cur || cur.kind !== 'doc' || cur.missing;
     $('#docsRead').hidden = !cur || kindOf(cur.kind === 'note' ? '.py' : cur.path) !== 'md';
     $('#docsRead').classList.toggle('on', reading);
+    $('#docsFmt').hidden = !cur || cur.readonly || reading || !editor?.format || kindOf(cur.kind === 'note' ? '.py' : cur.path) !== 'md';
   }
 
   function row(kind, path, label, extra = '') {
@@ -238,6 +287,16 @@ export function createDocs(room, list, hooks) {
   $('#docsDelete').onclick = remove;
   $('#docsNew').onclick = startNew;
   $('#docsRead').onclick = () => { reading = !reading; showRead(); };
+  // the toolbar: a mousedown would take the focus, and with it the selection, from the editor
+  $('#docsTools').onmousedown = (e) => { if (e.target.closest('button')) e.preventDefault(); };
+  $('#docsTools').onclick = (e) => {
+    const b = e.target.closest('button[data-do]');
+    if (!b) return;
+    if (b.dataset.do === 'smaller' || b.dataset.do === 'bigger') letters(b.dataset.do === 'bigger' ? 1 : -1);
+    else editor?.format?.(b.dataset.do);
+  };
+  $('#docsStyle').onchange = (e) => { editor?.format?.(e.target.value); };
+  letters();
 
   return {
     /** The room is shown: the list, and the file open before (else the brief). */
