@@ -1,13 +1,13 @@
 // The Docs room: the project's words and scripts beside its shape. PROJECT.md (the brief: what the project is, where
 // its repository and issues are, what is done, what comes next), the other Markdown beside the Notes (its docs, its
 // own skills for an agent), the Notes' Python, and, read-only, Monet's own skill, scripts and docs. One pane: Markdown
-// drawn as it is written (editor.js, CodeMirror); Read shows a doc whole (markdown.js). Nothing is built from a doc; a
+// drawn as it reads and written in place, as a word processor does (editor.js, CodeMirror); no Read beside it. Nothing is built from a doc; a
 // Note saved here is written and waits for a build, which Monet local makes on the person's computer.
 //
 // What is typed and not saved is kept in this browser (localStorage) with the version it was typed over, so leaving the
 // room or the page loses nothing; Save sends that version along, and a file changed meanwhile (by the agent, in another
 // window) is not written over unasked.
-import { esc, markdown, target } from './markdown.js';
+import { esc, target } from './markdown.js';
 
 const SEG = '[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}';
 const DOC_RE = new RegExp(`^(?:(?:\\.claude|${SEG})/)?(?:${SEG}/){0,2}${SEG}\\.md$`);
@@ -44,7 +44,6 @@ export function createDocs(room, list, hooks) {
       <span class="docs-path" id="docsPath"></span><span class="docs-dirty" id="docsDirty" title="changed and not saved: kept in this browser until it is" hidden>●</span>
       <input id="docsNewPath" placeholder="docs/notes.md   (Enter to start it, Esc to leave it)" spellcheck="false" hidden>
       <span class="docs-what muted" id="docsWhat"></span><span class="sp"></span>
-      <button id="docsRead" title="the doc drawn whole, as it reads (links to other docs open them)">Read</button>
       <button id="docsNew" title="a new Markdown file of the project: a doc, or a skill for an agent (.claude/skills/<name>/SKILL.md)">New</button>
       <button id="docsDelete" title="take this doc out of the project (Monet local takes it out of the folder too)">Delete</button>
       <button class="primary" id="docsSave" title="save (Ctrl/⌘-S)">Save</button>
@@ -69,15 +68,15 @@ export function createDocs(room, list, hooks) {
       </span><span class="sp"></span>
       <span class="term-size docs-size" title="how big the letters are (kept in this browser)"><button data-do="smaller">A−</button><b></b><button data-do="bigger">A+</button></span>
     </div>
-    <div class="docs-body"><div class="docs-edit" id="docsEdit"></div><div class="docs-read brief-doc" id="docsReadView" hidden></div></div>`;
+    <div class="docs-body"><div class="docs-edit" id="docsEdit"></div></div>`;
   const $ = (s) => room.querySelector(s);
-  let editor = null, loading = null, project = null, docs = [], notes = [], manual = null, cur = null, dirty = false, reading = false, elsewhere = false, timer = 0;
+  let editor = null, loading = null, project = null, docs = [], notes = [], manual = null, cur = null, dirty = false, elsewhere = false, timer = 0;
   const draftKey = (c = cur) => `monet.draft.${project}.${c.kind}.${c.path}`;
   const kindOf = (path) => (path.endsWith('.py') ? 'py' : 'md');
   let font = 14;
   try { font = Number(localStorage.getItem('monet.docs.font')) || font; } catch { /* the default */ }
 
-  /** The letters a size bigger or smaller (or as kept), in the editor and in Read alike. */
+  /** The letters a size bigger or smaller (or as kept). */
   function letters(step = 0) {
     const i = FONTS.findIndex((f) => f >= font);
     font = FONTS[Math.max(0, Math.min(FONTS.length - 1, (i < 0 ? FONTS.length - 1 : i) + step))];
@@ -97,14 +96,14 @@ export function createDocs(room, list, hooks) {
 
   /** A link ⌘/Ctrl-clicked in the editor: another doc of the project opens here, an address in a new tab. */
   function follow(url) {
-    const to = target(url, cur?.kind === 'doc' ? cur.path : '');
+    const to = typeof url === 'object' ? url : target(url, cur?.kind === 'doc' ? cur.path : '');
     if (to?.doc != null) openFile(cur?.kind === 'manual' && manual?.some((f) => f.path === to.doc) ? 'manual' : 'doc', to.doc);
     else if (to?.href) window.open(to.href, '_blank', 'noopener,noreferrer');
   }
 
   async function ready() {
     if (editor) return editor;
-    loading ??= import('./editor.js').then((m) => m.makeEditor($('#docsEdit'), { changed, save, moved, follow }))
+    loading ??= import('./editor.js').then((m) => m.makeEditor($('#docsEdit'), { changed, save, moved, follow, path: () => (cur?.kind === 'doc' ? cur.path : '') }))
       .catch(() => { hooks.notice('the editor could not be fetched: a plain one meanwhile'); return plainEditor($('#docsEdit'), { changed, save }); });
     editor = await loading;
     return editor;
@@ -129,9 +128,7 @@ export function createDocs(room, list, hooks) {
     $('#docsWhat').textContent = what;
     $('#docsSave').disabled = !cur || cur.readonly || !dirty;
     $('#docsDelete').hidden = !cur || cur.kind !== 'doc' || cur.missing;
-    $('#docsRead').hidden = !cur || kindOf(cur.kind === 'note' ? '.py' : cur.path) !== 'md';
-    $('#docsRead').classList.toggle('on', reading);
-    $('#docsFmt').hidden = !cur || cur.readonly || reading || !editor?.format || kindOf(cur.kind === 'note' ? '.py' : cur.path) !== 'md';
+    $('#docsFmt').hidden = !cur || cur.readonly || !editor?.format || kindOf(cur.kind === 'note' ? '.py' : cur.path) !== 'md';
   }
 
   function row(kind, path, label, extra = '') {
@@ -185,23 +182,9 @@ export function createDocs(room, list, hooks) {
     if (draft && draft.base !== cur.sha) { elsewhere = true; cur.sha = draft.base; }      // Save sends what it was typed over, and asks
     dirty = text !== cur.text;
     editor.set(text, kind === 'note' || path.endsWith('.py') ? 'py' : 'md', !!cur.readonly);
-    reading = reading && kind !== 'note' && path.endsWith('.md');
-    showRead();
     bar(); drawList();
     if (draft && draft.text !== got.text) hooks.notice('what you typed and did not save is back');
     return true;
-  }
-
-  function showRead() {
-    $('#docsReadView').hidden = !reading;
-    $('#docsEdit').hidden = reading;
-    if (reading) {
-      $('#docsReadView').innerHTML = markdown(editor.text, cur?.kind === 'doc' ? cur.path : '') || '<p class="muted">nothing written yet</p>';
-      $('#docsReadView').querySelectorAll('a[data-doc]').forEach((a) => {
-        a.onclick = (e) => { e.preventDefault(); const p = a.dataset.doc; openFile(cur.kind === 'manual' && manual?.some((f) => f.path === p) ? 'manual' : 'doc', p); };
-      });
-    }
-    bar();
   }
 
   async function save() {
@@ -218,7 +201,7 @@ export function createDocs(room, list, hooks) {
         cur = { ...at, text: r.data.current.text, sha: r.data.current.sha, missing: false };
         dirty = false; elsewhere = false;
         editor.set(cur.text, at.kind === 'note' ? 'py' : 'md', false);
-        bar(); drawList(); showRead();
+        bar(); drawList();
         return;
       }
       r = await put(r.data.current.sha);
@@ -278,7 +261,6 @@ export function createDocs(room, list, hooks) {
     if (dirty) { elsewhere = true; bar(); return; }
     cur = { ...cur, ...got };
     editor.set(got.missing ? '' : got.text, cur.kind === 'note' ? 'py' : 'md', false);
-    if (reading) showRead();
     bar();
     hooks.notice(`${$('#docsPath').textContent} changed (by your agent, or in another window): shown as it is now`);
   }
@@ -286,7 +268,6 @@ export function createDocs(room, list, hooks) {
   $('#docsSave').onclick = save;
   $('#docsDelete').onclick = remove;
   $('#docsNew').onclick = startNew;
-  $('#docsRead').onclick = () => { reading = !reading; showRead(); };
   // the toolbar: a mousedown would take the focus, and with it the selection, from the editor
   $('#docsTools').onmousedown = (e) => { if (e.target.closest('button')) e.preventDefault(); };
   $('#docsTools').onclick = (e) => {
@@ -305,7 +286,7 @@ export function createDocs(room, list, hooks) {
       const was = project;
       await refresh();
       if (!cur || was !== project) { cur = null; dirty = false; await openFile('doc', BRIEF); } else bar();
-      if (!reading) editor.focus();
+      editor.focus();
     },
     openFile, poll,
     get dirty() { return dirty; },

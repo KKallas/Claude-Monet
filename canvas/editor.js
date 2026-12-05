@@ -1,17 +1,19 @@
 // The Docs room's editor: CodeMirror 6, from the CDN by the import map (index.html), loaded only when the room is first
-// opened. Markdown is drawn as it reads, as a word processor does: headings large, bold bold, `- ` a bullet, `- [ ] ` a
-// box to tick, and the marks themselves (#, **, `, [](…), >) hidden except where the cursor is on them, so typing
-// proper Markdown turns into its format at once and what is saved is still plain Markdown, mark for mark. The toolbar's
-// commands (format()) write those same marks. Python and a material's GLSL (as C, which it nearly is) are coloured.
+// opened. Markdown is drawn as it reads, as a word processor does, the one view of a doc (there is no Read beside it):
+// headings large, bold bold, `- ` a bullet, `- [ ] ` a box to tick, code in a box, a table as a table (markdown.js
+// draws it), an https picture as the picture, and the marks themselves (#, **, `, [](…), >, ```) hidden except where
+// the cursor is on them in the focused editor, so typing proper Markdown turns into its format at once and what is
+// saved is still plain Markdown, mark for mark. The toolbar's commands (format()) write those same marks. Python and a material's GLSL (as C, which it nearly is) are coloured.
 // The letters' size is the CSS variable --docs-font on a parent (docs.js keeps it, A−/A+).
 import { EditorView, keymap, lineNumbers, drawSelection, highlightActiveLine, highlightActiveLineGutter, placeholder, Decoration, ViewPlugin, WidgetType } from '@codemirror/view';
-import { EditorState, EditorSelection, Prec } from '@codemirror/state';
+import { EditorState, EditorSelection, Prec, StateField, StateEffect } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo } from '@codemirror/commands';
 import { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, syntaxTree } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { python } from '@codemirror/lang-python';
 import { cpp } from '@codemirror/lang-cpp';
 import { tags as t } from '@lezer/highlight';
+import { markdown as html } from './markdown.js';
 
 const MONO = "'Share Tech Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 const SIZE = 'var(--docs-font, 14px)';
@@ -27,7 +29,7 @@ const prose = HighlightStyle.define([
   { tag: t.strikethrough, textDecoration: 'line-through' },
   { tag: [t.link, t.url], color: 'var(--accent)' },
   { tag: t.monospace, fontFamily: MONO, color: 'var(--yellow, #ffd23f)' },
-  { tag: t.quote, fontStyle: 'italic', color: 'var(--text-muted)' },
+  { tag: t.quote, color: 'var(--text-muted)' },
   { tag: [t.processingInstruction, t.contentSeparator, t.labelName], color: 'var(--text-muted)', opacity: '0.7' },
   { tag: t.atom, color: 'var(--accent)' },
 ]);
@@ -57,17 +59,33 @@ const skin = EditorView.theme({
   '.cm-placeholder': { color: 'var(--text-muted)' },
 }, { dark: true });
 
+/** The backgrounds that draw a code block's frame on one of its lines: the fill and the sides, and the top or bottom edge. */
+function frame(...edges) {
+  const line = 'linear-gradient(var(--border), var(--border))', at = { top: '40px 0', bottom: '40px 100%' };
+  const layers = [...edges.map((e) => [line, 'calc(100% - 80px) 1px', at[e]]), [line, '1px 100%', '40px 0'], [line, '1px 100%', 'calc(100% - 40px) 0'],
+    ['linear-gradient(var(--bg-surface), var(--bg-surface))', 'calc(100% - 80px) 100%', '40px 0']];
+  return { backgroundImage: layers.map((l) => l[0]).join(', '), backgroundSize: layers.map((l) => l[1]).join(', '), backgroundPosition: layers.map((l) => l[2]).join(', '), backgroundRepeat: 'no-repeat' };
+}
+
 // A page of prose: one column in the middle, as a word processor's page is, and what the live marks draw
 const page = EditorView.theme({
   '.cm-content': { maxWidth: '880px', margin: '0 auto', padding: '28px 0 40vh' },
-  '.cm-line': { padding: '0 40px' },
+  '.cm-content > .cm-line': { padding: '0 40px' },
   '.cm-line.cm-md-h1, .cm-line.cm-md-h2': { paddingTop: '.55em' },
   '.cm-line.cm-md-h3, .cm-line.cm-md-h4, .cm-line.cm-md-h5, .cm-line.cm-md-h6': { paddingTop: '.3em' },
   '.cm-md-bullet': { color: 'var(--accent)', fontWeight: '700' },
   '.cm-md-box': { margin: '0 .45em 0 .05em', verticalAlign: '-.12em', width: '1em', height: '1em', accentColor: 'var(--accent)', cursor: 'pointer' },
   '.cm-md-done': { textDecoration: 'line-through', color: 'var(--text-muted)' },
-  '.cm-line.cm-md-quote': { paddingLeft: '58px', backgroundImage: 'linear-gradient(var(--accent), var(--accent))', backgroundSize: '3px 100%', backgroundPosition: '40px 0', backgroundRepeat: 'no-repeat', color: 'var(--text-muted)' },
-  '.cm-line.cm-md-code': { fontFamily: MONO, fontSize: '.93em', backgroundColor: 'rgba(255, 255, 255, .045)' },
+  '.cm-line.cm-md-quote': { paddingLeft: '57px', backgroundImage: 'linear-gradient(var(--border-strong), var(--border-strong))', backgroundSize: '3px 100%', backgroundPosition: '40px 0', backgroundRepeat: 'no-repeat', color: 'var(--text-muted)' },
+  '.cm-line.cm-md-gap': { fontSize: '.45em' },
+  // a code block is a box: each line paints its part of the frame (frame()), the top on the first, the bottom on the last
+  '.cm-line.cm-md-code': { fontFamily: MONO, fontSize: '.93em', color: 'var(--text)', padding: '0 52px', ...frame() },
+  '.cm-line.cm-md-code.cm-md-code-top': frame('top'),
+  '.cm-line.cm-md-code.cm-md-code-bottom': frame('bottom'),
+  '.cm-line.cm-md-code.cm-md-code-top.cm-md-code-bottom': frame('top', 'bottom'),
+  '.cm-line.cm-md-fence': { fontSize: '6px' },
+  '.cm-md-tablew.brief-doc': { maxHeight: 'none', minHeight: '0', margin: '0', padding: '2px 40px', border: '0', borderRadius: '0', background: 'transparent', overflowX: 'auto', fontSize: 'inherit', cursor: 'text' },
+  '.cm-md-img': { maxWidth: '100%', verticalAlign: 'bottom' },
   '.cm-line.cm-md-table': { fontFamily: MONO, fontSize: '.93em' },
   '.cm-md-rule': { display: 'inline-block', width: '100%', verticalAlign: 'middle', borderTop: '1px solid var(--border-strong)' },
   '.cm-md-link': { textDecoration: 'underline', textDecorationColor: 'rgba(94, 246, 255, .45)', textUnderlineOffset: '2px' },
@@ -92,6 +110,29 @@ class Box extends WidgetType {
   }
   ignoreEvent() { return true; }
 }
+class Picture extends WidgetType {
+  constructor(src, alt) { super(); this.src = src; this.alt = alt; }
+  eq(o) { return o.src === this.src && o.alt === this.alt; }
+  toDOM() { return Object.assign(document.createElement('img'), { className: 'cm-md-img', src: this.src, alt: this.alt, loading: 'lazy' }); }
+}
+/** A table drawn as Read drew it (markdown.js), until the cursor goes into it: a click puts it there. */
+class Table extends WidgetType {
+  constructor(text, at, hooks) { super(); this.text = text; this.at = at; this.hooks = hooks; }
+  eq(o) { return o.text === this.text && o.at === this.at; }
+  toDOM(view) {
+    const d = Object.assign(document.createElement('div'), { className: 'cm-md-tablew brief-doc', innerHTML: html(this.text, this.hooks.path?.() ?? '') });
+    d.onmousedown = (e) => {
+      const a = e.target.closest('a');
+      if (a && (e.metaKey || e.ctrlKey || view.state.readOnly)) { e.preventDefault(); this.hooks.follow?.(a.dataset.doc != null ? { doc: a.dataset.doc } : a.href); return; }
+      if (view.state.readOnly) return;
+      e.preventDefault();
+      view.dispatch({ selection: { anchor: this.at } });
+      view.focus();
+    };
+    return d;
+  }
+  ignoreEvent() { return true; }
+}
 class Rule extends WidgetType {
   eq() { return true; }
   toDOM() { return Object.assign(document.createElement('span'), { className: 'cm-md-rule' }); }
@@ -99,8 +140,11 @@ class Rule extends WidgetType {
 const INLINE = { Emphasis: 'EmphasisMark', StrongEmphasis: 'EmphasisMark', Strikethrough: 'StrikethroughMark', InlineCode: 'CodeMark' };
 const LISTS = new Set(['BulletList', 'OrderedList']);
 
+/** Where the cursor shows the marks: only in an editor that has the focus and may be written (a doc only read is drawn whole). */
+const shown = (view) => (view.hasFocus && !view.state.readOnly ? view.state.selection.ranges : []);
+
 function live(view) {
-  const { state } = view, out = [], sel = state.selection.ranges, doc = state.doc;
+  const { state } = view, out = [], sel = shown(view), doc = state.doc;
   const touches = (from, to) => sel.some((r) => r.from <= to && r.to >= from);
   const onLine = (pos) => { const l = doc.lineAt(pos); return touches(l.from, l.to); };
   const hide = (from, to) => { if (to > from) out.push(Decoration.replace({}).range(from, to)); };
@@ -130,7 +174,7 @@ function live(view) {
           if (marks.length >= 2 && url && !touches(n.from, n.to)) {
             hide(marks[0].from, marks[0].to);
             hide(marks[1].from, n.to);
-            out.push(Decoration.mark({ class: 'cm-md-link', attributes: { title: `${state.sliceDoc(url.from, url.to)}  (⌘/Ctrl-click opens it)` } }).range(marks[0].to, marks[1].from));
+            out.push(Decoration.mark({ class: 'cm-md-link', attributes: { 'data-url': state.sliceDoc(url.from, url.to), title: `${state.sliceDoc(url.from, url.to)}${state.readOnly ? '' : '  (⌘/Ctrl-click opens it)'}` } }).range(marks[0].to, marks[1].from));
           }
         } else if (name === 'ListMark') {
           const item = node.parent, task = item?.getChild('Task'), marker = task?.getChild('TaskMarker');
@@ -150,8 +194,20 @@ function live(view) {
           if (!touches(n.from, n.to)) hide(n.from, space(n.to));
         } else if (name === 'HorizontalRule') {
           if (!onLine(n.from)) out.push(Decoration.replace({ widget: new Rule() }).range(n.from, n.to));
+        } else if (name === 'Image') {
+          const url = node.getChild('URL'), src = url && state.sliceDoc(url.from, url.to);
+          if (src && /^https:\/\/\S+$/.test(src) && !touches(n.from, n.to)) {
+            const alt = state.sliceDoc(n.from + 2, node.getChildren('LinkMark')[1]?.from ?? n.from + 2);
+            out.push(Decoration.replace({ widget: new Picture(src, alt) }).range(n.from, n.to));
+          }
+          return false;
         } else if (name === 'FencedCode' || name === 'CodeBlock') {
-          lines(n.from, n.to, 'cm-md-code');
+          const first = doc.lineAt(n.from).number, last = doc.lineAt(n.to).number, inside = touches(n.from, n.to);
+          for (let i = first; i <= last; i++) {
+            const l = doc.line(i), fence = name === 'FencedCode' && (i === first || (i === last && /^\s*(```|~~~)/.test(l.text)));
+            out.push(Decoration.line({ class: `cm-md-code${i === first ? ' cm-md-code-top' : ''}${i === last ? ' cm-md-code-bottom' : ''}${fence && !inside ? ' cm-md-fence' : ''}` }).range(l.from));
+            if (fence && !inside) hide(l.from, l.to);
+          }
           return false;
         } else if (name === 'Table') {
           lines(n.from, n.to, 'cm-md-table');
@@ -160,13 +216,49 @@ function live(view) {
         return undefined;
       },
     });
+    // a blank line between blocks is a small gap, as Read's margins were (full height where the cursor is, to write in)
+    for (let p = from; p <= to;) {
+      const l = doc.lineAt(p);
+      if (!l.text.trim() && !touches(l.from, l.to) && !/^(FencedCode|CodeBlock|CodeText)$/.test(syntaxTree(state).resolveInner(l.from, 1).name)) out.push(Decoration.line({ class: 'cm-md-gap' }).range(l.from));
+      p = l.to + 1;
+    }
   }
   return Decoration.set(out, true);
 }
+
+/** Tables, drawn whole where the cursor is not in them: a block over lines, so a state field (a view plugin may not
+ *  make one). Whether the editor has the focus comes in as an effect (focusChangeEffect), since a state cannot ask. */
+const focused = StateEffect.define();
+function tables(hooks) {
+  const draw = (state, on) => {
+    const out = [], sel = on && !state.readOnly ? state.selection.ranges : [];
+    syntaxTree(state).iterate({
+      enter(n) {
+        if (n.name === 'Table') {
+          const a = state.doc.lineAt(n.from).from, b = state.doc.lineAt(n.to).to;
+          if (!sel.some((r) => r.from <= b && r.to >= a)) out.push(Decoration.replace({ widget: new Table(state.sliceDoc(a, b), a, hooks), block: true }).range(a, b));
+          return false;
+        }
+        return n.name === 'Document' || n.name === 'Blockquote' || n.name === 'ListItem' || LISTS.has(n.name) ? undefined : false;
+      },
+    });
+    return Decoration.set(out);
+  };
+  const field = StateField.define({
+    create: (state) => ({ on: false, deco: draw(state, false) }),
+    update(v, tr) {
+      const fx = tr.effects.find((e) => e.is(focused)), on = fx ? fx.value : v.on;
+      return fx || tr.docChanged || tr.selection || syntaxTree(tr.startState) !== syntaxTree(tr.state) ? { on, deco: draw(tr.state, on) } : v;
+    },
+    provide: (f) => EditorView.decorations.from(f, (v) => v.deco),
+  });
+  return [field, EditorView.focusChangeEffect.of((_state, on) => focused.of(on))];
+}
+
 const livePlugin = ViewPlugin.fromClass(class {
   constructor(view) { this.decorations = live(view); }
   update(u) {
-    if (u.docChanged || u.viewportChanged || u.selectionSet || syntaxTree(u.startState) !== syntaxTree(u.state)) this.decorations = live(u.view);
+    if (u.docChanged || u.viewportChanged || u.selectionSet || u.focusChanged || syntaxTree(u.startState) !== syntaxTree(u.state)) this.decorations = live(u.view);
   }
 }, { decorations: (v) => v.decorations });
 
@@ -283,11 +375,11 @@ function formats(state) {
   return { block: has('FencedCode') ? 'code_block' : blockOf(state.doc.lineAt(r.head).text), strong: has('StrongEmphasis'), em: has('Emphasis'), strike: has('Strikethrough'), code: has('InlineCode'), link: has('Link') };
 }
 
-/** An editor in `parent`. hooks: { changed(text), save(), moved(formats), follow(url) }. set(text, kind: 'md'|'py'|'glsl',
+/** An editor in `parent`. hooks: { changed(text), save(), moved(formats), follow(url or {doc}), path(): the doc's own }. set(text, kind: 'md'|'py'|'glsl',
  *  readonly) puts a file in it, with a history of its own (undo does not go back into the file before). */
 export function makeEditor(parent, hooks) {
   const prosy = (readonly) => [
-    markdown({ base: markdownLanguage }), syntaxHighlighting(prose), EditorView.lineWrapping, page, livePlugin,
+    markdown({ base: markdownLanguage }), syntaxHighlighting(prose), EditorView.lineWrapping, page, livePlugin, tables(hooks),
     Prec.highest(keymap.of(readonly ? [] : [
       { key: 'Mod-b', run: COMMANDS.strong }, { key: 'Mod-i', run: COMMANDS.em }, { key: 'Mod-Shift-x', run: COMMANDS.strike },
       { key: 'Mod-e', run: COMMANDS.code }, { key: 'Mod-k', run: link },
@@ -296,11 +388,11 @@ export function makeEditor(parent, hooks) {
       { key: 'Backspace', run: unmark },
     ])),
     EditorView.domEventHandlers({
-      mousedown(e) {
-        const a = (e.metaKey || e.ctrlKey) && e.target.closest?.('.cm-md-link');
+      mousedown(e, view) {      // a link opens with ⌘/Ctrl-click, or a plain click where nothing may be written
+        const a = (e.metaKey || e.ctrlKey || view.state.readOnly) && e.target.closest?.('.cm-md-link');
         if (!a) return false;
         e.preventDefault();
-        hooks.follow?.(a.title.replace(/\s+\(⌘.*$/, ''));
+        hooks.follow?.(a.dataset.url);
         return true;
       },
       paste(e, view) {      // an address pasted over selected words makes them a link

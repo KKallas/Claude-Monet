@@ -423,11 +423,9 @@ button.docs-file.mats-file { padding-left: 34px; font-size: 12px; font-family: '
 .docs-fmt select { padding: 3px 6px; color: var(--text); background: var(--bg-body); border: 1px solid var(--border); font: inherit; font-size: 13px; }
 .docs-sep { width: 1px; height: 18px; margin: 0 6px; background: var(--border); }
 .docs-body { flex: 1; min-height: 0; display: flex; }
-.docs-edit, .docs-read { flex: 1; min-width: 0; min-height: 0; }
+.docs-edit { flex: 1; min-width: 0; min-height: 0; }
 .docs-edit > .cm-editor { height: 100%; }
-.docs-edit[hidden], .docs-read[hidden] { display: none; }
-.docs-read.brief-doc { max-height: none; margin: 0; border: 0; border-radius: 0; padding: 28px max(40px, calc((100% - 800px) / 2)) 40vh; background: transparent; font-size: var(--docs-font, 14.5px); }
-.docs-read.brief-doc h1 { font-size: 1.9em; } .docs-read.brief-doc h2 { font-size: 1.5em; } .docs-read.brief-doc h3 { font-size: 1.25em; } .docs-read.brief-doc :is(h4, h5, h6) { font-size: 1.08em; }
+.docs-edit[hidden] { display: none; }
 .docs-plain { width: 100%; height: 100%; box-sizing: border-box; padding: 14px 22px; resize: none; border: 0; outline: 0; color: var(--text); background: transparent; font: var(--docs-font, 13px)/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 #docsList { display: flex; flex-direction: column; gap: 1px; padding-bottom: 10px; }
 .docs-group { padding: 10px 14px 3px; color: var(--text-muted); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; cursor: default; }

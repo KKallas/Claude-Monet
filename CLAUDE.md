@@ -203,10 +203,12 @@ wrong:
   in place of the brief's dialog (brief.js is gone). `canvas/docs.js` with CodeMirror 6 (`canvas/editor.js`, loaded on
   first use from esm.sh by the import map; the `@codemirror/*` and `@lezer/highlight` entries are exact module paths
   so there is one `@codemirror/state`: change them together) draws Markdown as it reads, as a word processor does
-  (Kaspar, 2026-12-05: "google docs kind of feel"): the marks hidden except where the cursor is on them (`live` in
-  editor.js), `- [ ] ` a box to tick, a toolbar over it that writes Markdown's own marks (`format()`), and A−/A+ for the
-  letters (`--docs-font`, kept in the browser); the file stays plain Markdown, mark for mark. Read is
-  `canvas/markdown.js` (escaped first, tags only from its patterns; `tests/markdown.test.mjs`). It edits the project's
+  (Kaspar, 2026-12-05: "google docs kind of feel"; "no need for 2 views": Read was taken out, the editor looks as it did):
+  the marks hidden except where the cursor is on them in the focused editor (`live` in editor.js; a doc only read shows
+  none), `- [ ] ` a box to tick, code in a box with its fences folded, tables drawn by `canvas/markdown.js` (escaped first,
+  tags only from its patterns; `tests/markdown.test.mjs`) until the cursor goes in (`tables()`, a state field), a toolbar
+  that writes Markdown's own marks (`format()`), and A−/A+ for the letters (`--docs-font`, kept in the browser); the file
+  stays plain Markdown, mark for mark. It edits the project's
   docs (`workspace.DOC_RE`/`is_doc`: `.md` up to four folders, `.claude/skills/…` too, never `versions/ out/ attachments/
   node_modules/ .git`; `Project.docs/doc/write_doc`, a `was` sha and 409 against writing over a change) and the Notes'
   Python (`PUT …/n/<note>/source`, written, never run: it waits for a build); Monet's own skill, scripts and docs are

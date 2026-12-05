@@ -50,6 +50,7 @@ const evaluate = async (expression) => (await send('Runtime.evaluate', { express
 
 await send('Network.enable');
 await send('Runtime.enable');
+await send('Emulation.setFocusEmulationEnabled', { enabled: true });      // the page has the focus, as a window in front has
 await send('Emulation.setDeviceMetricsOverride', { width: Number(width), height: Number(height), deviceScaleFactor: 1, mobile: false });
 if (process.env.SHOT_COOKIE) { const [name, ...v] = process.env.SHOT_COOKIE.split('='); await send('Network.setCookie', { name, value: v.join('='), url: new URL(url).origin }); }
 await send('Page.navigate', { url });
