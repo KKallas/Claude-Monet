@@ -2841,6 +2841,23 @@ function checkEditor(c) {
     <div class="line"><span class="muted" style="flex:1">${k.by === 'agent' ? 'An agent added it: changed, it is yours.' : ''}</span><button data-act="checkcancel">Cancel</button><button class="primary" data-act="checkput" data-id="${esc(c.id)}">Save</button></div></div>`;
 }
 
+/** The Note card's status, in place of its description (issue 13: the Docs room has the text): drawn (built for its
+ *  source as it is) and completed (green and saved in a version), from the report and the project's status row. */
+function noteStatus(r) {
+  const n = S.proj?.notes.find((x) => x.name === S.note), v = S.proj?.version;
+  const say = (text, level) => `<span class="${level}">${text}</span>`;
+  const drawn = r?.state === 'unbuilt' ? say('not yet', 'warn') : r?.state === 'stale' ? say('an older build', 'warn')
+    : !r?.built ? say('does not build', 'err') : say('yes', 'ok');
+  const since = v ? `changed since v${v}` : 'never saved';
+  const failing = (r?.checks ?? []).filter((c) => !c.ok).length;
+  const done = notBuilt(r) ? say(`not known${n?.changed ? ` · ${since}` : ''}`, 'muted')
+    : !r?.built ? say('no: it does not build', 'err')
+      : !r.green ? say(`no: ${failing ? `${failing} check${failing === 1 ? '' : 's'} failing` : 'red'}`, 'err')
+        : n?.changed ? say(`not yet: ${since}`, 'warn') : say(`yes, saved in v${v}`, 'ok');
+  return `<div title="drawn: built by your agent for the Note's source as it is now">${row('drawn', drawn)}</div>`
+    + `<div title="completed: every check green and the Note as a saved version has it (the tree's yellow: changed since)">${row('completed', done)}</div>`;
+}
+
 function renderPanel(force) {
   showTimeline();
   if (sharing) { share?.render(); return; }      // beside a shared study: its notes (share.js), nothing to change
@@ -2856,7 +2873,9 @@ function renderPanel(force) {
     : !r.built ? '<span class="pill err">does not build</span>' : r.green ? '<span class="pill ok">green</span>' : '<span class="pill err">red</span>';
   const why = notBuilt(r) ? `<p class="warn">${r.state === 'stale' ? 'This is its last build: the Note changed since.' : 'Not built yet.'} Your agent builds Notes on its own computer and uploads them: ask it to build ${esc(S.note)} (<code>monet.py build ${esc(S.project)} ${esc(S.note)}</code>).</p>`
     : r && !r.built ? `<p class="err mono">${esc(r.error)}</p>` : '';
-  cards.push(card('note', `<h2>${esc(S.note)}</h2>`, `${why}${d.doc ? `<pre class="doc">${esc(d.doc)}</pre>` : '<p class="muted">No description.</p>'}`, pill));
+  cards.push(card('note', `<h2>${esc(S.note)}</h2>`, `${why}${d.is_note ? noteStatus(r) : ''}
+    <div class="line"><button data-act="opendoc" title="its Python in the Docs room: the description at the top, to read and change">Open in Docs</button>
+      <span class="muted">${d.is_note ? 'its description and source' : 'a module: its source'}</span></div>`, pill));
   if (S.room === 'sketch') { putPanel(cards.join('') + (d.is_note && r.built ? sketchCards() : `<div class="card"><p class="muted">${notBuilt(r) ? 'Your agent has not built this Note for its source yet' : 'This Note does not build'}: there is nothing to draw on.</p></div>`)); return; }
 
   if (S.compare) {
@@ -3156,6 +3175,7 @@ $('#panel').addEventListener('click', (e) => {
     return;
   }
   if (a === 'opennote') { open(S.project, b.dataset.name); return; }
+  if (a === 'opendoc') { const name = S.note; goRoom('docs').then(() => docs.openFile('note', name)); return; }
   if (a === 'zoompart') { const i = Number(b.dataset.i); if (S.hidden.has(i)) { S.hidden.delete(i); spread(); } select([{ kind: 'part', i }], {}); zoomToSelection(); return; }
   const n = `/p/${S.project}/n/${S.note}`, num = (id) => ($(id).value.trim() === '' ? null : Number($(id).value.replace(',', '.')));
   if (a === 'tag') act(async () => {

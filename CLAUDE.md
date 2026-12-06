@@ -215,6 +215,8 @@ wrong:
   read-only (`MANUAL`, a fixed list made at start). Unsaved text is kept in localStorage with the sha it was typed over.
   Docs travel in archives and versions (`archived()`), and Monet local keeps them all in step (`docs()`/`doc()`,
   a doc deleted in the canvas is deleted in the folder). The agent has `docs`/`write_doc` (no Note, no check).
+  The panel's Note card no longer prints the docstring (issue 13): it says *drawn* and *completed* (`noteStatus` in
+  canvas.js) and Open in Docs opens the Note's Python there.
 - **Designs let go** (Kaspar, 2026-12-04: "a bunch of designs that I went through but the last version does not use"):
   monet.json `let_go`, set by the person (`PUT …/p/<project>/let-go`) or the agent (the tool `let_go`, `monet.py let-go`,
   Kaspar 2026-12-04: with what only those use), never to the main by the agent (`set_let_go(by="agent")`: a save always
