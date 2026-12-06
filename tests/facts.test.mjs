@@ -54,3 +54,15 @@ test('the BOM as a page of the Docs room', () => {
   assert.match(md, /## Not in the BOM\n\n- base/);
   assert.doesNotMatch(md, /## Problems/);
 });
+
+test('the BOM page: bought lines under their groups and subgroups, what has none last', () => {
+  const md = bomMarkdown('rig', { printed: {}, stock: {},
+    bought: { 'base': { qty: 1, group: 'Donor A' }, 'plate': { qty: 1, group: 'New / Bed' }, 'kit': { qty: 1, group: 'New' },
+      'heater': { qty: 1, group: 'New / Bed' }, 'pump': { qty: 1, group: 'New / Vacuum' }, 'tape': { qty: 2 } },
+    unlisted: [], counts: { printed: 0, stock: 0, bought: 7 } }, PROFILES);
+  const at = (s) => md.indexOf(s);
+  assert.ok(at('### Donor A') < at('| base |') && at('| base |') < at('### New'));
+  assert.ok(at('### New') < at('| kit |') && at('| kit |') < at('#### Bed'), "the group's own lines before its subgroups");
+  assert.ok(at('#### Bed') < at('| plate |') && at('| plate |') < at('| heater |') && at('| heater |') < at('#### Vacuum'));
+  assert.ok(at('#### Vacuum') < at('| pump |') && at('| pump |') < at('### Other') && at('### Other') < at('| tape |'));
+});

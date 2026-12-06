@@ -80,15 +80,36 @@ export function bomMarkdown(note, b, profiles) {
   const c = b?.counts ?? {}, out = [`# BOM of ${note}`, '',
     `Worked out from the last build of ${note} and its BOM: ${c.printed ?? 0} printed, ${c.stock ?? 0} cut, ${c.bought ?? 0} bought`
     + `${b?.mass_g != null ? `, ${grams(b.mass_g)} in all` : ''}. Read only: the agent changes the Note's BOM, and a build makes this again.`];
-  const part = (title, words, head, rows) => { if (rows.length) out.push('', `## ${title}`, '', words, '', table(head, rows)); };
+  // the rows come group by group from the server (bom.py, a BOM entry's `group`, "New / Bed" for a subgroup): each group
+  // under a heading of its own, each subgroup under a smaller one, what has no group last; no group at all: one table
+  const part = (title, words, head, entries, toRow) => {
+    if (!entries.length) return;
+    out.push('', `## ${title}`, '', words);
+    if (!entries.some(([, r]) => r.group)) { out.push('', table(head, entries.map(toRow))); return; }
+    const tops = new Map();
+    for (const e of entries) {
+      const [top, sub = ''] = e[1].group ? String(e[1].group).split('/', 2).map((x) => x.trim()) : ['Other', ''];
+      if (!tops.has(top)) tops.set(top, new Map());
+      const subs = tops.get(top);
+      if (!subs.has(sub)) subs.set(sub, []);
+      subs.get(sub).push(e);
+    }
+    for (const [top, subs] of tops) {
+      out.push('', `### ${top}`);
+      for (const [sub, rows] of [...subs].sort((a, b) => (a[0] ? 1 : 0) - (b[0] ? 1 : 0))) {      // the group's own lines first
+        if (sub) out.push('', `#### ${sub}`);
+        out.push('', table(head, rows.map(toRow)));
+      }
+    }
+  };
   part('Print', 'Each Note to print, how many, and in what.', ['Note', 'Qty', 'Material', 'Mass', 'Pieces', 'Fits the bed'],
-    Object.entries(b?.printed ?? {}).map(([n, r]) => [n, r.qty, materialName(r.material, profiles), r.grams != null ? grams(r.grams) : '',
-      r.pieces ?? '', r.fits_bed === true ? 'yes' : r.fits_bed === false ? '**no**' : '']));
+    Object.entries(b?.printed ?? {}), ([n, r]) => [n, r.qty, materialName(r.material, profiles), r.grams != null ? grams(r.grams) : '',
+      r.pieces ?? '', r.fits_bed === true ? 'yes' : r.fits_bed === false ? '**no**' : '']);
   part('Cut', 'The stock, cut to length.', ['Stock', 'Material', 'Cuts', 'In all'],
-    Object.entries(b?.stock ?? {}).map(([n, r]) => [n, r.material ? materialName(r.material, profiles) : '',
-      r.cuts.map((x) => `${x.qty} × ${round(x.length_mm, 1)} mm`).join(', '), `${round(r.total_mm, 1)} mm`]));
+    Object.entries(b?.stock ?? {}), ([n, r]) => [n, r.material ? materialName(r.material, profiles) : '',
+      r.cuts.map((x) => `${x.qty} × ${round(x.length_mm, 1)} mm`).join(', '), `${round(r.total_mm, 1)} mm`]);
   part('Buy', 'What is bought as it is.', ['Item', 'Qty', 'Mass'],
-    Object.entries(b?.bought ?? {}).map(([n, r]) => [n, r.qty, r.mass_g != null ? grams(r.mass_g) : '']));
+    Object.entries(b?.bought ?? {}), ([n, r]) => [n, r.qty, r.mass_g != null ? grams(r.mass_g) : '']);
   if (b?.unlisted?.length) out.push('', '## Not in the BOM', '', ...b.unlisted.map((n) => `- ${n}`));
   if (b?.problems?.length) out.push('', '## Problems', '', ...b.problems.map((t) => `- ${t}`));
   return `${out.join('\n')}\n`;

@@ -664,10 +664,15 @@ An assembly says what each part is, and Monet counts and measures:
 BOM = {
     "vertebra_*": {"print": "vertebra"},                              # a Note: its instances counted
     "rail_*|post_*|mast": {"stock": "alu_tube_16x1.5", "material": "aluminium"},   # a cut list from the geometry
-    "projector": {"buy": "Epson EB-X49", "mass_g": 2700},
-    "_extra": [{"buy": "M5x30 bolt + nut", "qty": 40}, {"buy": "M8 threaded rod", "length_mm": 300}],
+    "projector": {"buy": "Epson EB-X49", "mass_g": 2700, "group": "New / Optics"},
+    "_extra": [{"buy": "M5x30 bolt + nut", "qty": 40, "group": "New / Fasteners"}, {"buy": "M8 threaded rod", "length_mm": 300}],
 }
 ```
+
+`group` (any entry, any `_extra` line) says where a line belongs, a subgroup after a slash: the lines are
+listed group by group, in the order the groups first come in the BOM, those without one last, and the
+Docs room's BOM gives each group a heading and each subgroup a smaller one. Put where a thing comes from
+in its group ("Donor A", "Second hand", "New / Bed"), never as a prefix of its name.
 
 `bom(project, note)` rolls it up: each printed Note with how many, grams and whether it fits the
 bed; each stock with its cut list (a part's length along its own axis) and total; what to buy; and
