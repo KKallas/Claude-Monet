@@ -73,6 +73,8 @@ aside .fold { padding: 2px 14px 6px; }
 .folded > .fold .chev::before { content: '▸'; }
 .folded > .body { display: none; }
 .card > .body { margin-top: 9px; }
+.mats > .row:not(:first-child) { padding-left: 12px; }      /* an assembly's mass by material: a row each */
+.mats > .row:not(:first-child) > .k { flex-basis: 62%; color: var(--text); }
 .details { margin-top: 6px; border-top: 1px solid var(--border); padding-top: 4px; }      /* a fold inside a card: the Part card's Details */
 .details > .fold { padding: 2px 0; }
 .details > .fold .r { font-size: 11px; }

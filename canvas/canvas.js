@@ -2754,8 +2754,12 @@ function wholeCard(r, d, mats) {
     const by = Object.entries(r.mass.by_material ?? {}), made = by.reduce((a, [, g]) => a + g, 0), bought = r.mass.mass_g - made;
     first.push(row('mass', esc(grams(r.mass.mass_g))));
     if (r.mass.unknown?.length) first.push(fact([`no mass for ${r.mass.unknown.join(', ')}: give ${r.mass.unknown.length > 1 ? 'them' : 'it'} MASS`, 'warn']));
-    const line = [...by.map(([k, g]) => `${materialName(k, mats)} ${grams(g)}`), bought > 0.5 ? `bought ${grams(bought)}` : ''].filter(Boolean).join(' · ');
-    if (line) first.push(row('material', esc(line)));
+    // by material, a row each, the heaviest first: the name on the left, its mass on the right
+    const each = [...by.map(([k, g]) => [materialName(k, mats), g]), ...(bought > 0.5 ? [['bought', bought]] : [])].sort((a, b) => b[1] - a[1]);
+    if (each.length) {
+      first.push(`<div class="mats"><div class="row"><span class="k">material</span></div>${each.map(([k, g]) =>
+        `<div class="row"><span class="k" title="${esc(k)}">${esc(k)}</span><span class="v">${esc(grams(g))}</span></div>`).join('')}</div>`);
+    }
   } else if (m.mass_g != null) first.push(row('mass', esc(grams(m.mass_g))));
   else if (r.material?.name && r.material.density == null) first.push(row('mass', 'none'), fact(['its material has no density yet: give the Note MASS for one', 'warn']));
   if (r.material && !r.mass) first.push(row('material', `${esc(materialName(r.material.name, mats))} <span class="muted">(${esc(howWords(r.material.how))})</span>`), fact([materialWords(r.material, mats), '']));
