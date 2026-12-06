@@ -1159,6 +1159,7 @@ function roomBar() {
   syncCamera();
   document.querySelectorAll('[data-room]').forEach((b) => b.classList.toggle('on', b.dataset.room === shown));
   document.querySelectorAll('[data-rooms]').forEach((el) => el.classList.toggle('away', !el.dataset.rooms.split(' ').includes(shown)));
+  terminal?.place(S.over ? $(`#${S.over}`) : view);      // the terminal lies along the bottom of what is shown: Docs and Materials hide the view
   document.querySelectorAll('[data-sketching]').forEach((el) => el.classList.toggle('away', S.room !== 'sketch' || !sketch.state.active));
   document.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === sketch.state.tool));
   const sized = sketch.state.tool === 'offset' || sketch.state.tool === 'fillet';

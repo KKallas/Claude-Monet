@@ -265,6 +265,8 @@ wrong:
 - **What lies over the view** (the timeline, the terminal): `covered()` and `fitHalf()` in `canvas.js`. Both cameras
   get a view offset so the middle of what is looked at stands in the middle of what is still seen, and Fit fits that.
   A panel that covers the view tells `under` its height and calls `resize()`.
+  The Docs and Materials rooms hide the view, so the terminal moves into the room shown and lies along its bottom
+  (`place()` in terminal.js, called by `roomBar`), and back into the view when they close.
 - **Opening a Note in the canvas** (`open()`/`openNow()` in `canvas.js`): one rules at a time. A later one takes over
   (`late()` after every await), the page's own poll waits while one runs (`opens`), and `held` is the project/Note whose
   build the frame holds, which is what decides whether the camera refits and the frame says "loading" (`arriving()`).

@@ -57,6 +57,7 @@ export function createTerminal(view, button, hooks) {
       <button data-term="close" title="close the panel: what runs in it runs on">×</button></div>
     <div class="term-band" role="status" hidden><b></b><span></span></div>
     <div class="term-body"><div class="term-x"></div><div class="term-help" hidden></div></div>`;
+  let at = view;      // where the panel lies: along the bottom of the view, or of the Docs or Materials room over it (place())
   view.append(root);
   const $ = (q) => root.querySelector(q);
   const enc = new TextEncoder();
@@ -323,16 +324,16 @@ as of ${esc(ago(b.at))}${old ? ' (it is new after a reply of Claude Code in this
   function poke() { if (ws?.readyState === WebSocket.OPEN && greeted) ws.send(JSON.stringify({ t: 'poke' })); }
 
   function size(next) {
-    h = Math.round(Math.max(120, Math.min(view.clientHeight - 80, next)));
+    h = Math.round(Math.max(120, Math.min((at.clientHeight || view.clientHeight || innerHeight) - 80, next)));
     root.style.height = `${h}px`;
-    view.style.setProperty('--term-h', root.hidden ? '0px' : `${h}px`);
-    hooks.height?.(root.hidden ? 0 : h);      // the view draws its picture for what the panel leaves of it
+    at.style.setProperty('--term-h', root.hidden ? '0px' : `${h}px`);
+    hooks.height?.(root.hidden || at !== view ? 0 : h);      // the view draws its picture for what the panel leaves of it
   }
 
   async function show(on) {
     root.hidden = !on;
     button.classList.toggle('on', on);
-    view.classList.toggle('termed', on);
+    at.classList.toggle('termed', on);
     size(h);
     if (!on) return;      // closed: the line stays, so what runs is still heard; opening again shows it at once
     await xterm();
@@ -368,5 +369,18 @@ as of ${esc(ago(b.at))}${old ? ' (it is new after a reply of Claude Code in this
   button.onclick = () => show(root.hidden);
   if (came) show(true);      // the link was just opened: here is what it is for
 
-  return { show, poke, open: () => !root.hidden, state: () => ({ open: !root.hidden, paired: !!pair, connected: greeted, run, about }) };
+  /** The panel along the bottom of another place (the Docs or Materials room lies over the view and hides it), or back
+   *  in the view: the same panel, what runs in it running on. */
+  function place(host = view) {
+    if (host === at) return;
+    at.classList.remove('termed'); at.style.removeProperty('--term-h');
+    if (at === view) hooks.height?.(0);
+    at = host;
+    at.append(root);
+    at.classList.toggle('termed', !root.hidden);
+    size(h);
+    if (!root.hidden && fit) try { fit.fit(); } catch { /* not laid out yet */ }
+  }
+
+  return { show, poke, place, open: () => !root.hidden, state: () => ({ open: !root.hidden, paired: !!pair, connected: greeted, run, about }) };
 }
