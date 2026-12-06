@@ -8,6 +8,7 @@
 // room or the page loses nothing; Save sends that version along, and a file changed meanwhile (by the agent, in another
 // window) is not written over unasked.
 import { esc, target } from './markdown.js';
+import { bomMarkdown } from './facts.js';
 
 const SEG = '[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}';
 const DOC_RE = new RegExp(`^(?:(?:\\.claude|${SEG})/)?(?:${SEG}/){0,2}${SEG}\\.md$`);
@@ -46,6 +47,7 @@ export function createDocs(room, list, hooks) {
       <span class="docs-what muted" id="docsWhat"></span><span class="sp"></span>
       <button id="docsNew" title="a new Markdown file of the project: a doc, or a skill for an agent (.claude/skills/<name>/SKILL.md)">New</button>
       <button id="docsDelete" title="take this doc out of the project (Monet local takes it out of the folder too)">Delete</button>
+      <a id="docsCsv" download hidden><button title="the whole list, as a spreadsheet">CSV</button></a>
       <button class="primary" id="docsSave" title="save (Ctrl/⌘-S)">Save</button>
     </div>
     <div class="docs-tools" id="docsTools">
@@ -70,7 +72,7 @@ export function createDocs(room, list, hooks) {
     </div>
     <div class="docs-body"><div class="docs-edit" id="docsEdit"></div></div>`;
   const $ = (s) => room.querySelector(s);
-  let editor = null, loading = null, project = null, docs = [], notes = [], manual = null, cur = null, dirty = false, elsewhere = false, timer = 0;
+  let editor = null, loading = null, project = null, docs = [], notes = [], boms = [], manual = null, cur = null, dirty = false, elsewhere = false, timer = 0;
   const draftKey = (c = cur) => `monet.draft.${project}.${c.kind}.${c.path}`;
   const kindOf = (path) => (path.endsWith('.py') ? 'py' : 'md');
   let font = 14;
@@ -119,15 +121,18 @@ export function createDocs(room, list, hooks) {
   }
 
   function bar() {
-    $('#docsPath').textContent = cur ? (cur.kind === 'note' ? `${cur.path}.py` : cur.path) : '';
+    $('#docsPath').textContent = cur ? (cur.kind === 'note' ? `${cur.path}.py` : cur.kind === 'bom' ? `BOM of ${cur.path}` : cur.path) : '';
     $('#docsDirty').hidden = !dirty;
-    const what = !cur ? '' : cur.kind === 'manual' ? '🔒 Monet\'s own: the same for every user and agent, read only'
+    const what = !cur ? '' : cur.kind === 'bom' ? 'worked out from its last build: read only (the Note\'s BOM says what is what)' : cur.kind === 'manual' ? '🔒 Monet\'s own: the same for every user and agent, read only'
       : cur.kind === 'note' ? 'a Note: saving runs nothing here, Monet local builds it on your computer'
       : cur.missing ? 'not written yet: a start to fill in' : elsewhere ? 'changed elsewhere meanwhile: Save asks which to keep'
       : cur.updated ? `written ${ago(cur.updated)}` : '';
     $('#docsWhat').textContent = what;
     $('#docsSave').disabled = !cur || cur.readonly || !dirty;
     $('#docsDelete').hidden = !cur || cur.kind !== 'doc' || cur.missing;
+    $('#docsSave').hidden = cur?.kind === 'bom';
+    $('#docsCsv').hidden = cur?.kind !== 'bom';
+    if (cur?.kind === 'bom') { $('#docsCsv').href = hooks.csv(cur.path); $('#docsCsv').download = `${cur.path}-bom.csv`; }
     $('#docsFmt').hidden = !cur || cur.readonly || !editor?.format || kindOf(cur.kind === 'note' ? '.py' : cur.path) !== 'md';
   }
 
@@ -143,6 +148,7 @@ export function createDocs(room, list, hooks) {
     const monet = manual ?? [];
     list.innerHTML = `<div class="docs-group">Project</div>${row('doc', BRIEF, 'PROJECT.md · the brief', brief)}
       ${paths.filter((p) => p !== BRIEF).map((p) => row('doc', p, p)).join('')}
+      ${boms.length ? `<div class="docs-group">Bills of materials</div>${boms.map((n) => row('bom', n, `${n} · BOM`)).join('')}` : ''}
       ${notes.length ? `<div class="docs-group">Notes</div>${notes.map((n) => row('note', n, `${n}.py`)).join('')}` : ''}
       <details class="docs-monet"${cur?.kind === 'manual' ? ' open' : ''}><summary class="docs-group">🔒 Monet</summary>${monet.map((f) => row('manual', f.path, f.path.replace(/^skill\/monet\//, 'skill/'))).join('')}</details>
       ${hooks.help?.() ? `<a class="docs-help" href="${esc(hooks.help())}" target="_blank" rel="noopener noreferrer">How a project gets a git repository</a>` : ''}`;
@@ -153,13 +159,18 @@ export function createDocs(room, list, hooks) {
     project = hooks.project();
     if (!project) { docs = []; notes = []; drawList(); return; }
     const [got, man] = await Promise.all([hooks.call(`/p/${project}/docs`), manual ? null : hooks.call('/manual')]);
-    if (got.status === 200) { docs = got.data.docs.filter((d) => !d.path.endsWith('.glsl')); notes = got.data.notes; }      // materials: their own room
+    if (got.status === 200) { docs = got.data.docs.filter((d) => !d.path.endsWith('.glsl')); notes = got.data.notes; boms = got.data.boms ?? []; }      // materials: their own room
     if (man?.status === 200) manual = man.data.files;
     drawList();
   }
 
   /** What a file is on the server: {text, sha, updated?, readonly?, missing?}. */
   async function fetchFile(kind, path) {
+    if (kind === 'bom') {      // no file: worked out from the assembly's last build each time it is opened
+      const r = await hooks.call(`/p/${project}/n/${path}/bom`);
+      if (r.status !== 200) throw new Error(r.data.error);
+      return { text: bomMarkdown(path, r.data, hooks.profiles?.()), sha: '', readonly: true };
+    }
     if (kind === 'manual') { const r = await hooks.call(`/manual/${pathUrl(path)}`); if (r.status !== 200) throw new Error(r.data.error); return { text: r.data.text, sha: '', readonly: true }; }
     if (kind === 'note') { const r = await hooks.call(`/p/${project}/n/${path}`); if (r.status !== 200) throw new Error(r.data.error); return { text: r.data.source, sha: r.data.sha }; }
     const r = await hooks.call(`/p/${project}/doc/${pathUrl(path)}`);
@@ -254,6 +265,10 @@ export function createDocs(room, list, hooks) {
     if (hooks.project() !== project) { cur = null; dirty = false; elsewhere = false; await refresh(); if (project) await openFile('doc', BRIEF); return; }
     if (!project) return;
     await refresh();
+    if (cur?.kind === 'bom') {      // a build may have changed it: shown again when it reads otherwise
+      try { const got = await fetchFile('bom', cur.path); if (got.text !== cur.text) { cur = { ...cur, ...got }; editor.set(got.text, 'md', true); } } catch { /* as it was */ }
+      return;
+    }
     if (!cur || cur.readonly) return;
     let got;
     try { got = await fetchFile(cur.kind, cur.path); } catch { return; }

@@ -1,7 +1,7 @@
 // The words of canvas/facts.js, without a page: what the panel says of materials, torque, poses and the BOM.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bomLines, grams, materialWords, partWords, poseLines, poseValues, torqueWords } from '../canvas/facts.js';
+import { bomMarkdown, grams, materialWords, partWords, poseLines, poseValues, torqueWords } from '../canvas/facts.js';
 
 const PROFILES = { petg: { name: 'PETG', density: 1.27, max_temp_c: 70, printed: true }, aluminium: { name: 'Aluminium', density: 2.7, printed: false } };
 
@@ -41,12 +41,16 @@ test('a named pose: what overlaps, what clashes, and every keep-out clear or not
   assert.equal(poseValues({ arm: 0 }, joints), 'as built');
 });
 
-test('the BOM in four lists', () => {
-  const L = bomLines({ printed: { leaf: { qty: 2, material: 'petg', grams: 119.5, pieces: 1, fits_bed: true }, big: { qty: 1, material: 'petg', grams: 900, pieces: 3, fits_bed: false } },
+test('the BOM as a page of the Docs room', () => {
+  const md = bomMarkdown('lamp', { printed: { leaf: { qty: 2, material: 'petg', grams: 119.5, pieces: 1, fits_bed: true }, big: { qty: 1, material: 'petg', grams: 900, pieces: 3, fits_bed: false } },
     stock: { tube: { cuts: [{ length_mm: 324, qty: 2 }, { length_mm: 92.5, qty: 4 }], count: 6, total_mm: 1018, material: 'aluminium' } },
-    bought: { 'Epson EB-X49': { qty: 1, mass_g: null } }, unlisted: ['base'] }, PROFILES);
-  assert.deepEqual(L.print, [['leaf ×2 · PETG · 119.5 g', ''], ['big ×1 · PETG · 900 g · in 3 pieces · does not fit the bed', 'err']]);
-  assert.deepEqual(L.cut, [['tube (Aluminium): 2 × 324 mm, 4 × 92.5 mm · 1018 mm in all', '']]);
-  assert.deepEqual(L.buy, [['Epson EB-X49 ×1', '']]);
-  assert.deepEqual(L.unlisted, [['not in the BOM: base', 'warn']]);
+    bought: { 'Epson EB-X49 | 3LCD': { qty: 1, mass_g: null } }, unlisted: ['base'], counts: { printed: 3, stock: 6, bought: 1 }, mass_g: 2400 }, PROFILES);
+  assert.match(md, /^# BOM of lamp\n/);
+  assert.match(md, /3 printed, 6 cut, 1 bought, 2\.4 kg in all/);
+  assert.match(md, /\| leaf \| 2 \| PETG \| 119\.5 g \| 1 \| yes \|/);
+  assert.match(md, /\| big \| 1 \| PETG \| 900 g \| 3 \| \*\*no\*\* \|/);
+  assert.match(md, /\| tube \| Aluminium \| 2 × 324 mm, 4 × 92\.5 mm \| 1018 mm \|/);
+  assert.match(md, /\| Epson EB-X49 \/ 3LCD \| 1 \| +\|/);      // a | in a name does not break the table
+  assert.match(md, /## Not in the BOM\n\n- base/);
+  assert.doesNotMatch(md, /## Problems/);
 });

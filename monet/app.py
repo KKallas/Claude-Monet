@@ -699,7 +699,7 @@ def create_app(storage: str | Path, data: str | Path | None = None, max_users: i
     def list_docs(request, ws, _body):
         """The project's Markdown (PROJECT.md first, then its docs and its own skills): what the Docs room lists."""
         p = ws.project(request.path_params["project"])
-        return {"project": p.name, "docs": p.docs(), "notes": p.files()}
+        return {"project": p.name, "docs": p.docs(), "notes": p.files(), "boms": p.boms()}
 
     def get_doc(request, ws, _body):
         return ws.project(request.path_params["project"]).doc(request.path_params["path"])

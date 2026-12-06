@@ -216,7 +216,10 @@ wrong:
   Docs travel in archives and versions (`archived()`), and Monet local keeps them all in step (`docs()`/`doc()`,
   a doc deleted in the canvas is deleted in the folder). The agent has `docs`/`write_doc` (no Note, no check).
   The panel's Note card no longer prints the docstring (issue 13): it says *drawn* and *completed* (`noteStatus` in
-  canvas.js) and Open in Docs opens the Note's Python there.
+  canvas.js) and Open in Docs opens the Note's Python there. An assembly's BOM is a page of the Docs room too, not a card
+  of the view (Kaspar, 2026-12-06): read only, made from `GET …/bom` each time it is shown (`bomMarkdown` in facts.js,
+  tables), listed for the Notes with a BOM literal (`Project.boms`, the `boms` of `…/docs`), with its CSV; the Assembly
+  card's BOM button opens it.
 - **Designs let go** (Kaspar, 2026-12-04: "a bunch of designs that I went through but the last version does not use"):
   monet.json `let_go`, set by the person (`PUT …/p/<project>/let-go`) or the agent (the tool `let_go`, `monet.py let-go`,
   Kaspar 2026-12-04: with what only those use), never to the main by the agent (`set_let_go(by="agent")`: a save always

@@ -1116,6 +1116,10 @@ class Project:
             return None
         return pick
 
+    def boms(self) -> list[str]:
+        """The Notes with a BOM (a plain literal, read, never run): the Docs room lists a bill of materials for each."""
+        return [n for n in self.files() if notes.parse(self.read(n)).get("bom")]
+
     def docs(self) -> list[dict]:
         """The project's Markdown: its brief first, then its docs and its own skills, by path."""
         out = []

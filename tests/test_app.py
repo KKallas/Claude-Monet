@@ -628,6 +628,7 @@ def test_the_lamp_over_both_doors(client, reg):
     csv = client.get(b["csv"].split("testserver", 1)[1])
     assert csv.headers["content-type"].startswith("text/csv") and "print,leaf,2" in csv.text
     assert client.get(f"{h}/api/p/lamp_http/n/lamp/bom").json()["unlisted"] == ["base"]
+    assert client.get(f"{h}/api/p/lamp_http/docs").json()["boms"] == ["lamp"]      # the Docs room lists its BOM
     # a route belongs to one door: the person's BOM is not the agent's, the agent's file is not the person's
     assert client.get(f"{w}/api/p/lamp_http/n/lamp/bom").status_code in (401, 403, 404)
     assert client.get(f"/w/{reg['name']}/file/p/lamp_http/n/lamp/bom.csv").status_code == 404

@@ -71,14 +71,25 @@ export function poseLines(p, held = null) {
 export const poseValues = (values, joints) => Object.entries(values ?? {}).filter(([k, v]) => joints[k] && !joints[k].follows && joints[k].kind !== 'rigid' && Math.abs(v) > 1e-9)
   .map(([k, v]) => `${k} ${round(v, 2)}${joints[k].unit ?? ''}`).join(', ') || 'as built';
 
-/** The bill of materials (GET …/bom), as lines in four lists: what to print, the cut list, what to buy, what the
- * BOM leaves out. Each line is [text, level]. */
-export function bomLines(b, profiles) {
-  const print = Object.entries(b?.printed ?? {}).map(([note, r]) => [[`${note} ×${r.qty}`, materialName(r.material, profiles), r.grams != null ? grams(r.grams) : '',
-    r.pieces > 1 ? `in ${r.pieces} pieces` : '', r.fits_bed === false ? 'does not fit the bed' : ''].filter(Boolean).join(' · '), r.fits_bed === false ? 'err' : '']);
-  const cut = Object.entries(b?.stock ?? {}).map(([name, r]) => [`${name}${r.material ? ` (${materialName(r.material, profiles)})` : ''}: `
-    + `${r.cuts.map((c) => `${c.qty} × ${round(c.length_mm, 1)} mm`).join(', ')} · ${round(r.total_mm, 1)} mm in all`, '']);
-  const buy = Object.entries(b?.bought ?? {}).map(([name, r]) => [`${name} ×${r.qty}${r.mass_g != null ? ` · ${grams(r.mass_g)}` : ''}`, '']);
-  const unlisted = (b?.unlisted ?? []).length ? [[`not in the BOM: ${b.unlisted.join(', ')}`, 'warn']] : [];
-  return { print, cut, buy, unlisted };
+/** The bill of materials as a page of the Docs room (read only, worked out again from each build): Markdown tables
+ *  of what to print, the cut list and what to buy, then what the BOM leaves out and its problems. */
+export function bomMarkdown(note, b, profiles) {
+  const cell = (v) => String(v ?? '').replace(/\|/g, '/').replace(/\s+/g, ' ').trim() || ' ';
+  const table = (head, rows) => (rows.length ? [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`,
+    ...rows.map((r) => `| ${r.map(cell).join(' | ')} |`)].join('\n') : '');
+  const c = b?.counts ?? {}, out = [`# BOM of ${note}`, '',
+    `Worked out from the last build of ${note} and its BOM: ${c.printed ?? 0} printed, ${c.stock ?? 0} cut, ${c.bought ?? 0} bought`
+    + `${b?.mass_g != null ? `, ${grams(b.mass_g)} in all` : ''}. Read only: the agent changes the Note's BOM, and a build makes this again.`];
+  const part = (title, words, head, rows) => { if (rows.length) out.push('', `## ${title}`, '', words, '', table(head, rows)); };
+  part('Print', 'Each Note to print, how many, and in what.', ['Note', 'Qty', 'Material', 'Mass', 'Pieces', 'Fits the bed'],
+    Object.entries(b?.printed ?? {}).map(([n, r]) => [n, r.qty, materialName(r.material, profiles), r.grams != null ? grams(r.grams) : '',
+      r.pieces ?? '', r.fits_bed === true ? 'yes' : r.fits_bed === false ? '**no**' : '']));
+  part('Cut', 'The stock, cut to length.', ['Stock', 'Material', 'Cuts', 'In all'],
+    Object.entries(b?.stock ?? {}).map(([n, r]) => [n, r.material ? materialName(r.material, profiles) : '',
+      r.cuts.map((x) => `${x.qty} × ${round(x.length_mm, 1)} mm`).join(', '), `${round(r.total_mm, 1)} mm`]));
+  part('Buy', 'What is bought as it is.', ['Item', 'Qty', 'Mass'],
+    Object.entries(b?.bought ?? {}).map(([n, r]) => [n, r.qty, r.mass_g != null ? grams(r.mass_g) : '']));
+  if (b?.unlisted?.length) out.push('', '## Not in the BOM', '', ...b.unlisted.map((n) => `- ${n}`));
+  if (b?.problems?.length) out.push('', '## Problems', '', ...b.problems.map((t) => `- ${t}`));
+  return `${out.join('\n')}\n`;
 }

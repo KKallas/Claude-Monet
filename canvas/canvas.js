@@ -27,7 +27,7 @@ import { remote } from './remote.js';
 import { createTerminal } from './terminal.js';
 import { createDocs } from './docs.js';
 import { createShare } from './share.js';
-import { bomLines, grams, howWords, materialName, materialWords, partWords, poseLines, poseValues, torqueWords } from './facts.js';
+import { grams, howWords, materialName, materialWords, partWords, poseLines, poseValues, torqueWords } from './facts.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2787,26 +2787,6 @@ function profileCard() {
   `<span class="muted">${esc([printer?.name, mat?.name].filter(Boolean).join(' · '))}</span>`);
 }
 
-/** The bill of materials of an assembly whose Note has a BOM: fetched once a revision, drawn when it is here. */
-const bomNow = { key: '', data: null, error: '' };
-function bomCard() {
-  const key = `${S.project}/${S.note}/${S.rev}`;
-  if (bomNow.key !== key) {
-    Object.assign(bomNow, { key, data: null, error: '' });
-    api(`/p/${S.project}/n/${S.note}/bom`).then((b) => { bomNow.data = b; }, (e) => { bomNow.error = e.message; })
-      .finally(() => { if (bomNow.key === key) renderPanel(); });
-  }
-  const b = bomNow.data, csv = `<a href="${root}/p/${S.project}/n/${S.note}/bom.csv" download title="the whole list, as a spreadsheet"><button>CSV</button></a>`;
-  if (!b) return card('bom', 'BOM', bomNow.error ? `<p class="err">${esc(bomNow.error)}</p>` : '<p class="muted">counting…</p>', csv);
-  const L = bomLines(b, S.proj?.profiles?.materials), c = b.counts ?? {};
-  const list = (title, lines) => (lines.length ? `<h3>${title}</h3>${lines.map(fact).join('')}` : '');
-  return card('bom', `BOM · ${c.printed ?? 0} printed, ${c.stock ?? 0} cut, ${c.bought ?? 0} bought`, `
-    ${list('Print', L.print)}${list('Cut', L.cut)}${list('Buy', L.buy)}${L.unlisted.map(fact).join('')}
-    ${(b.problems ?? []).map((t) => fact([t, 'err'])).join('')}
-    ${b.mass_g != null ? row('mass, all of it', esc(grams(b.mass_g))) : ''}
-    <p class="muted">From the Note's BOM: what is printed (and how many), the cuts of stock, what is bought.</p>`, csv);
-}
-
 function sketchCards() {
   const sk = sketch.state;
   if (!sk.active) {
@@ -2908,8 +2888,8 @@ function renderPanel(force) {
         <b class="${S.hidden.has(i) ? 'muted' : ''}" title="${esc(q.name)}"><span class="swatch" style="background:${PARTS[i % PARTS.length]}"></span>${esc(q.name)}</b>
         <span class="v muted">${isKeepout(i) ? 'keep-out' : `${fmt(q.volume / 1000)} cm³`}</span></div>
         <div class="why mono lead-under">${[0, 1, 2].map((k) => fmt(q.bbox[k + 3] - q.bbox[k])).join(' × ')} mm${partFact(q.name) ? ` · ${esc(partWords(partFact(q.name), mats))}` : ''}</div></div>`).join('')}
-      <p class="muted">Click a part here or in the view. Explode (above the view) pulls them apart.</p>`, S.hidden.size ? '<button data-act="showall">Show all</button>' : ''));
-    if (r.bom && S.room === 'assembly') cards.push(bomCard());
+      <p class="muted">Click a part here or in the view. Explode (above the view) pulls them apart.</p>`,
+    `${S.hidden.size ? '<button data-act="showall">Show all</button>' : ''}${r.bom ? '<button data-act="openbom" title="the bill of materials, in the Docs room: what to print, cut and buy">BOM</button>' : ''}`));
   }
 
   if (d.is_note && r.built) {
@@ -3179,6 +3159,7 @@ $('#panel').addEventListener('click', (e) => {
     return;
   }
   if (a === 'opennote') { open(S.project, b.dataset.name); return; }
+  if (a === 'openbom') { const name = S.note; goRoom('docs').then(() => docs.openFile('bom', name)); return; }
   if (a === 'opendoc') { const name = S.note; goRoom('docs').then(() => docs.openFile('note', name)); return; }
   if (a === 'zoompart') { const i = Number(b.dataset.i); if (S.hidden.has(i)) { S.hidden.delete(i); spread(); } select([{ kind: 'part', i }], {}); zoomToSelection(); return; }
   const n = `/p/${S.project}/n/${S.note}`, num = (id) => ($(id).value.trim() === '' ? null : Number($(id).value.replace(',', '.')));
@@ -3332,6 +3313,7 @@ async function roomCall(path, method = 'GET', body) {
 }
 // Docs: the project's words and scripts, and Monet's own (docs.js; PROJECT.md is the brief)
 docs = createDocs($('#docs'), $('#docsList'), { project: () => S.project, ask, tell, notice, call: roomCall,
+  profiles: () => S.proj?.profiles?.materials, csv: (note) => `${root}/p/${S.project}/n/${note}/bom.csv`,
   help: () => (/^https:\/\/github\.com\//.test(S.state?.version?.source ?? '') ? `${S.state.version.source}/blob/main/docs/REPOSITORY.md` : '') });
 // Materials: what the parts are made of, Monet's and the project's own, each a folder of files (materials.js)
 mats = createMaterials($('#materials'), $('#materialsList'), { project: () => S.project, ask, tell, notice, call: roomCall,
