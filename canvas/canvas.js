@@ -2354,7 +2354,7 @@ $('#mix').oninput = (e) => { S.compare.mix = Number(e.target.value); setSection(
 $('#compareOff').onclick = compareOff;
 
 // ---- folding: every panel on the side can be shut, and stays as it was left -----------------------------------
-const FOLDED_AT_FIRST = { source: true };
+const FOLDED_AT_FIRST = { source: true, partmore: true };
 let folds = {};
 try { folds = JSON.parse(localStorage.getItem('monet.folds') || '{}'); } catch { /* no storage: nothing is remembered */ }
 const folded = (key) => folds[key] ?? !!FOLDED_AT_FIRST[key];
@@ -2746,22 +2746,29 @@ function selectionCard() {
 
 // ---- what the server works out from a build: material and mass, pieces, the project's printer and material, the BOM
 const fact = ([text, level]) => (text ? `<div class="fact ${level}">${esc(text)}</div>` : '');
-/** The Part card's rows of what it is made of and weighs (report.material, .mass, .measure.mass_g) and its pieces. */
-function massRows(r, mats) {
-  const out = [];
-  if (r.material) out.push(row('material', `${esc(materialName(r.material.name, mats))} <span class="muted">(${esc(howWords(r.material.how))})</span>`), fact([materialWords(r.material, mats), '']));
+/** The Part card (and Assembly, as a whole), issue 14: what is looked for first open (size, mass, material, and why a
+ *  mass is missing), the rest under Details, a fold inside the card kept in this browser as the cards' own are. */
+function wholeCard(r, d, mats) {
+  const m = r.measure, first = [row('size', `${fmt(m.size_x)} × ${fmt(m.size_y)} × ${fmt(m.size_z)} mm`)];
   if (r.mass) {      // an assembly: the whole, and by material; what is bought is the rest
     const by = Object.entries(r.mass.by_material ?? {}), made = by.reduce((a, [, g]) => a + g, 0), bought = r.mass.mass_g - made;
-    out.push(row('mass', esc(grams(r.mass.mass_g))));
-    out.push(fact([[...by.map(([k, g]) => `${materialName(k, mats)} ${grams(g)}`), bought > 0.5 ? `bought ${grams(bought)}` : ''].filter(Boolean).join(' · '), '']));
-    if (r.mass.unknown?.length) out.push(fact([`no mass for ${r.mass.unknown.join(', ')}: give ${r.mass.unknown.length > 1 ? 'them' : 'it'} MASS`, 'warn']));
-  } else if (r.measure?.mass_g != null) out.push(row('mass', esc(grams(r.measure.mass_g))));
-  else if (r.material?.name && r.material.density == null) out.push(row('mass', 'none'), fact(['its material has no density yet: give the Note MASS for one', 'warn']));
+    first.push(row('mass', esc(grams(r.mass.mass_g))));
+    if (r.mass.unknown?.length) first.push(fact([`no mass for ${r.mass.unknown.join(', ')}: give ${r.mass.unknown.length > 1 ? 'them' : 'it'} MASS`, 'warn']));
+    const line = [...by.map(([k, g]) => `${materialName(k, mats)} ${grams(g)}`), bought > 0.5 ? `bought ${grams(bought)}` : ''].filter(Boolean).join(' · ');
+    if (line) first.push(row('material', esc(line)));
+  } else if (m.mass_g != null) first.push(row('mass', esc(grams(m.mass_g))));
+  else if (r.material?.name && r.material.density == null) first.push(row('mass', 'none'), fact(['its material has no density yet: give the Note MASS for one', 'warn']));
+  if (r.material && !r.mass) first.push(row('material', `${esc(materialName(r.material.name, mats))} <span class="muted">(${esc(howWords(r.material.how))})</span>`), fact([materialWords(r.material, mats), '']));
+  const more = [row('volume', `${fmt(m.volume_cm3)} cm³`), row('surface', `${fmt(m.area_cm2)} cm²`), row('z', `${fmt(m.min_z)} … ${fmt(m.max_z)}`), row('solids', m.solids)];
   if (r.pieces?.length) {
-    out.push(row('printed in', `${r.pieces.length} pieces`));
-    for (const q of r.pieces) out.push(fact([`${q.name}: ${q.size.map((v) => Math.round(v * 10) / 10).join(' × ')} mm · ${Math.round(q.volume_cm3 * 10) / 10} cm³`, '']));
+    more.push(row('printed in', `${r.pieces.length} pieces`));
+    for (const q of r.pieces) more.push(fact([`${q.name}: ${q.size.map((v) => Math.round(v * 10) / 10).join(' × ')} mm · ${Math.round(q.volume_cm3 * 10) / 10} cm³`, '']));
   }
-  return out.join('');
+  more.push(...Object.entries(d.params).map(([k, v]) => row(k, fmt(v))));
+  const n = Object.keys(d.params).length;
+  return card('part', S.room === 'assembly' ? 'Assembly, as a whole' : 'Part', `${first.join('')}
+    <div class="details ${folded('partmore') ? 'folded' : ''}" data-card="partmore"><div class="fold" data-fold="partmore"><span class="chev"></span><span class="head">Details</span>
+      <span class="r muted">volume, surface${r.pieces?.length ? ', pieces' : ''}${n ? `, ${n} param${n === 1 ? '' : 's'}` : ''}</span></div><div class="body">${more.join('')}</div></div>`);
 }
 
 /** The project's printer and the material its parts are made of unless a Note says otherwise. */
@@ -2908,10 +2915,7 @@ function renderPanel(force) {
   if (d.is_note && r.built) {
     const m = r.measure;
     if (!S.compare) cards.push(selectionCard());
-    if (S.room !== 'motion') cards.push(card('part', S.room === 'assembly' ? 'Assembly, as a whole' : 'Part', `${row('size', `${fmt(m.size_x)} × ${fmt(m.size_y)} × ${fmt(m.size_z)} mm`)}
-      ${row('volume', `${fmt(m.volume_cm3)} cm³`)}${row('surface', `${fmt(m.area_cm2)} cm²`)}${row('z', `${fmt(m.min_z)} … ${fmt(m.max_z)}`)}${row('solids', m.solids)}
-      ${massRows(r, mats)}
-      ${Object.entries(d.params).map(([k, v]) => row(k, fmt(v))).join('')}`));
+    if (S.room !== 'motion') cards.push(wholeCard(r, d, mats));
 
     const targets = S.parts.length > 1 ? [...S.sel.part].map((i) => S.parts[i].name) : [S.note];
     const first = lookOf(S.parts.length > 1 ? ([...S.sel.part][0] ?? 0) : 0);

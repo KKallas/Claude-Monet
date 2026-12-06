@@ -73,6 +73,10 @@ aside .fold { padding: 2px 14px 6px; }
 .folded > .fold .chev::before { content: '▸'; }
 .folded > .body { display: none; }
 .card > .body { margin-top: 9px; }
+.details { margin-top: 6px; border-top: 1px solid var(--border); padding-top: 4px; }      /* a fold inside a card: the Part card's Details */
+.details > .fold { padding: 2px 0; }
+.details > .fold .r { font-size: 11px; }
+.details > .body { margin-top: 4px; }
 
 /* three places to work, and what belongs to each */
 .away { display: none !important; }
