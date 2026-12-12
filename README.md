@@ -233,9 +233,10 @@ compared and exported.
 
 ### Canvas: the browser view
 
-Four places to work, as tabs: **Sketch** (a drawing on a face), **Part** (one object),
+Four places to work on the shape, as tabs: **Sketch** (a drawing on a face), **Part** (one object),
 **Assembly** (objects put together) and **Motion** (how they move). Opening an assembly goes to
-Assembly, opening one of its parts goes to Part, starting a drawing goes to Sketch.
+Assembly, opening one of its parts goes to Part, starting a drawing goes to Sketch. Beside them: Docs,
+Materials, and for a Note with electronics **Schematic** and **PCB** (below).
 
 - Orbit, section plane and X-ray, to see inside parts (tunnels, pockets, cable channels).
 - **Three ways to draw the part**: *Rendered* with its material, *Shaded* plainly (an assembly
@@ -359,6 +360,37 @@ What actually decides whether a jig works, kept as data the agent must respect:
 - stock: measured plywood thickness (12 mm sheet is often ~11.6 mm), rod diameters,
   fasteners
 
+### Electronics: a circuit and its board
+
+A Note can carry a schematic and a printed circuit board beside its shape, as three plain literals the
+server reads and never runs: `CIRCUIT` (parts, wires, labels), `BOARD` (outline, the stack of copper
+layers, footprints, where each part is) and `COPPER` (tracks, vias, pours and silk, by net). Two rooms
+of the canvas show them:
+
+- **Schematic**: the circuit drawn, wired and run, as in Falstad's simulator with fewer devices (the
+  passives, diodes and LEDs, transistors, an op-amp, sources and rails, switches, gates and a
+  flip-flop). Running, a wire takes the colour of its voltage and dots move with the current; a switch
+  is thrown by a click, a probe draws its net on a scope. A chip Monet has no model of is drawn as its
+  own symbol and not simulated.
+- **PCB**: the board in the same 3D engine as the parts. Every copper layer lies at its height in the
+  stack, and *Stack* pulls the layers apart to look between them; tracks, pads and vias are true shapes,
+  a pour is a mask worked out in the page (its outline, less the other nets' copper grown by the
+  clearance). Parts are dragged and turned, tracks and vias drawn by hand.
+
+There is no netlist in a Note: it is worked out from what touches and what bears the same name, by the
+same rules on the server (`monet/circuit.py`) and in the page (`canvas/circuit.js`). The server says of
+a board, from its literals alone (`monet/pcb.py`): what is not routed, the smallest clearance and where
+it is broken, and whether the board's pads are joined as the schematic says; a check can hold each of
+them (`pcb.unrouted`, `pcb.clearance_mm`, `pcb.differs` …).
+
+`BOARD` is a shape: `build()` reads it (`pcb.build(BOARD, bodies=…)`) and makes the board with a body on
+every part, each from another Note of the project (a connector, an LED, a module) or a plain block. So a
+board is an assembly like any other and goes into its housing as one. An Eagle or Fusion Electronics
+design comes in as a Note with `monet.py eagle design.sch design.brd note.py`, on the person's own
+computer. The first real board through it is the Adam Lights node (76 x 112 mm, two layers, 133 parts,
+107 nets): every net routed, no clearance broken, joined as its schematic says. The `blinker` template
+is the whole of it in small: two transistors, two LEDs, a routed board, each part a Note.
+
 ### Showing it: lights, beams, a timeline and the finish
 
 *Status: the action line (0.9.x) and lights and beams in the canvas (0.10.0) are built; the lights' facts and checks (lux,
@@ -474,6 +506,11 @@ monet/        note.py        read a Note without running it; rewrite its TAGS an
               materials.py   what each part is made of and weighs (MATERIAL, MATERIALS, MASS), by the server
               bom.py         the bill of materials of an assembly (BOM): print counts, cut list, what to buy
               lights.py      the lights of a Note (LIGHTS) checked against its parts, for the canvas to draw
+              circuit.py     a Note's CIRCUIT: checked as it is taken, its netlist worked out (never written)
+              pcb.py         a Note's BOARD and COPPER: the stack, what is not routed, the clearance, whether it
+                             is as the schematic says; the schematic brought onto the board; the board as a solid
+              footprints.py  the footprints Monet makes by name (R0805, SOT23, SOIC14, DIP8, HDR1x4 …)
+              eagle.py       an Eagle or Fusion Electronics design written as a Note (on the person's computer)
               split.py       a part bigger than the bed cut into pieces with dowel holes (used in a Note's pieces())
               joints.py      an assembly's joints found on a build: where each part is at a pose,
                              what moving a joint hits (manifold3d), what overlaps as built
@@ -498,10 +535,15 @@ canvas/       the browser view (three.js), no build step:
               look.js        the styles; each part's material by its shader (surface.js)
               surface.js     a material's shader.glsl put into three.js's physical material
               materials.js   the Materials room: Monet's materials and the project's, a preview
+              schematic.js   the Schematic room: a circuit drawn, wired and run
+              pcb.js         the PCB room: the board in 3D, layer by layer, its parts on it
+              circuit.js     the netlist as circuit.py works it out, and the circuit as the simulator takes it
+              sim.js         the simulator: modified nodal analysis, a time step at a time (tested in node)
+              symbols.json   the devices: how each is drawn, its pins, its model (read by circuit.py too)
               sketch.js      drawing on a plane
               sketch2d.js    what the sketch tools do to curves: offset, trim, fillet (tested in node)
 profiles/     printer and material profiles; materials/<name>/shader.glsl, Monet's own looks
-notes/        templates a new workspace starts with: starter, mg400_rakis
+notes/        templates a new workspace starts with: starter, mg400_rakis, blinker (a circuit and its board)
 skill/monet/  the skill for Claude: how to work in Monet (also served as /skill.zip and by guide());
               scripts/monet.py the tools from a shell, scripts/local.py Monet local (the folder watched,
               the canvas's terminal)
@@ -568,6 +610,12 @@ the saved version with a build of it again. Back up `storage/` if the work matte
   before the projector) is the canvas's own guess, a projector throws a test picture only. The finish
   (photographic pictures and videos by picture and video models, checked against the build) is planned,
   in "Showing it" above. The action line has two verbs, pause and goto.
+- Electronics: no autorouter, no thermal reliefs, and a pour's islands are not looked for; tracks are
+  straight (an arc comes in from Eagle as short lines); no Gerber or drill files yet, so a board is
+  still made from its Eagle files. The simulation is for understanding (simple models, backward Euler:
+  what rings is damped), a NOR latch pulsed for one step can flicker, and there is no AC analysis. A
+  footprint cannot be drawn in the canvas, and the parts on a board are plain blocks until the Note is
+  built. The stack is copper heights only: no prepreg, mask or impedance.
 - The ten-edit experiment below has not been run.
 
 ## First milestone: the MG400 work table

@@ -185,7 +185,8 @@ def coerce(value, annotation):
 
 
 # what the agent's builder is made of: Monet's own modules that build a Note, as this server has them
-BUILDER_MODULES = ("__init__", "build", "runner", "derive", "rays", "tags", "joints", "semmelweis", "note", "materials", "split")
+BUILDER_MODULES = ("__init__", "build", "runner", "derive", "rays", "tags", "joints", "semmelweis", "note", "materials", "split",
+                   "circuit", "pcb", "eagle", "footprints")      # a board is built from its BOARD (pcb.build); eagle.py brings a design in (monet.py eagle)
 BUILDER_PINS = ("build123d", "cadquery-ocp-novtk", "numpy", "manifold3d")
 
 
@@ -448,6 +449,7 @@ def create_app(storage: str | Path, data: str | Path | None = None, max_users: i
             z.writestr("monet/scripts/builder.py", builder_script())
             for name in BUILDER_MODULES:
                 z.write(ROOT / "monet" / f"{name}.py", f"monet/lib/monet/{name}.py")
+            z.write(CANVAS / "symbols.json", "monet/lib/canvas/symbols.json")      # the devices of a schematic: circuit.py reads them there
         return Response(buf.getvalue(), media_type="application/zip",
                         headers={**NO_STORE, "Content-Disposition": 'attachment; filename="monet-skill.zip"'})
 
@@ -729,6 +731,33 @@ def create_app(storage: str | Path, data: str | Path | None = None, max_users: i
                         raise Problem(f"the load check of {name} is red: look at it and acknowledge it first (Part room, Versions)", 409)
             out = p.write(name, source.replace("\r\n", "\n"), report=False)
         return {**out, "sha": workspace.sha(p.read(name))}
+
+    def get_electronics(request, ws, _body):
+        """A Note's circuit and board (CIRCUIT, BOARD, COPPER) and what is said of them: the Schematic and PCB rooms."""
+        p, name = note_of(request, ws)
+        return p.electronics(name)
+
+    def put_electronics(request, ws, body):
+        """The circuit, the board or its copper as the person changed it in the canvas (each whole; what is left out
+        stays). `was`: the sha it was read with. A red load check is looked at first, as for the source."""
+        p, name = note_of(request, ws)
+        if p.is_note(name) and p.saved(name):
+            lc = p.load_check(name)
+            if lc["status"] == "red" and not lc.get("acknowledged"):
+                raise Problem(f"the load check of {name} is red: look at it and acknowledge it first (Part room, Versions)", 409)
+        return p.set_electronics(name, body.get("circuit"), body.get("board"), body.get("copper"), body.get("was"))
+
+    def sync_electronics(request, ws, body):
+        """The schematic's parts and nets onto the board (PCB room, From schematic): `pcb.sync`."""
+        p, name = note_of(request, ws)
+        if p.is_note(name) and p.saved(name):
+            lc = p.load_check(name)
+            if lc["status"] == "red" and not lc.get("acknowledged"):
+                raise Problem(f"the load check of {name} is red: look at it and acknowledge it first (Part room, Versions)", 409)
+        return p.sync_electronics(name, body.get("was"))
+
+    def new_electronics(request, ws, body):
+        return ws.project(request.path_params["project"]).new_electronics(str(body.get("name") or ""))
 
     def manual_list(_request, _ws, _body):
         """Monet's own words, to read beside the project's: the skill an agent is given, its scripts, and the docs.
@@ -1211,6 +1240,10 @@ def create_app(storage: str | Path, data: str | Path | None = None, max_users: i
         Route(n + "/joints/{joint}", api(put_joint), methods=["PUT", "DELETE"]),
         Route(n + "/checking", api(checking)),
         Route(n + "/source", api(put_source), methods=["PUT"]),
+        Route(n + "/electronics", api(get_electronics)),
+        Route(n + "/electronics", api(put_electronics), methods=["PUT"]),
+        Route(n + "/electronics/sync", api(sync_electronics), methods=["POST"]),
+        Route("/w/{wid}/api/p/{project}/electronics", api(new_electronics), methods=["POST"]),
         Route(n + "/ground", api(put_ground), methods=["PUT"]),
         Route(n + "/placed/{instance}", api(put_placed), methods=["PUT", "DELETE"]),
         Route(n + "/animation", api(put_animation), methods=["PUT"]),

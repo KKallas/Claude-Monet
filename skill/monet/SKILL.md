@@ -148,7 +148,7 @@ lists their open pages (project, Note, area, on screen or not). These need a pag
 is, the answer says so: ask them to open their canvas, or carry on with the other tools.
 
 - `screen()`: what the canvas shows, in words: the project, the Note, the area (sketch, part,
-  assembly, motion), how much is selected, the parts they hid, the pose in Motion, and the text of
+  assembly, motion, docs, materials, schematic, pcb), how much is selected, the parts they hid, the pose in Motion, and the text of
   the panel beside the view. Call it when they say "what I have open", "look at my screen".
 - `view()`: a picture of their view as it is: their camera, selection, pose, section. `look`
   draws a Note on the server from fixed views; `view` is what they are looking at.
@@ -372,6 +372,32 @@ def build(p=PARAMS):
   reading files or reaching the network.
 
 `references/build123d.md` has the modelling cheat sheet and the mistakes that cost time.
+
+### Electronics: a circuit and its board
+
+A Note can carry a schematic and a printed circuit board beside its shape, as three plain literals:
+`CIRCUIT` (parts, wires, labels: a fact), `BOARD` (outline, stack of copper layers, footprints, where
+each part is: a shape, `build()` reads it) and `COPPER` (tracks, vias, pours, silk by net: a fact). The
+person sees them in two rooms of the canvas: **Schematic**, where the circuit is drawn, wired and run
+(voltages as colours, currents as moving dots, probes on a scope), and **PCB**, where the board is drawn
+in 3D with every copper layer at its height and its parts on it.
+
+- `electronics(project, note)`: what the server reads from them, nothing run: the netlist (worked out
+  from what touches and what bears the same name, never written), pins joined to nothing, what is not
+  routed, the smallest clearance and where it is broken, and where the board's pads are joined otherwise
+  than the schematic says. Read it after every change, as you read a report.
+- `write_electronics(project, note, circuit=…, board=…, copper=…)`: each literal whole; what you leave
+  out stays. A changed `BOARD` is a changed shape: build again.
+- `board_from_schematic(project, note)`: the circuit's parts onto the board (beside the outline, to be
+  placed) and its nets onto the pads.
+- `python scripts/monet.py eagle design.sch design.brd note.py`: a Note from an Eagle or Fusion
+  Electronics design.
+- `goto(project, note, room="schematic")` or `room="pcb"` shows the person; `view()` is a picture of it.
+
+The board is an assembly like any other: `pcb.build(BOARD, bodies={"LED5": led5.build})` puts another
+Note's part on every footprint of a kind, so a board can be placed in its housing and checked for fit.
+The formats, the devices, the footprints Monet makes by name and what a check can hold are in
+[references/electronics.md](references/electronics.md): read it before you write a circuit or a board.
 
 ### Assemblies
 

@@ -16,7 +16,11 @@ joint.<name>.clash_mm3 (the worst new overlap anywhere in its range); joint.<nam
 slider: what gravity asks of it at worst) and joint.<name>.torque_margin (its DRIVES against that); of each named pose
 (POSES) pose.<name>.interference_mm3, pose.<name>.clash_mm3 and pose.<name>.clear.<keepout>. mass_g (and
 part.<name>.mass_g), from the materials; bom.unlisted (parts the BOM does not name); pieces (how many a part is printed
-in: then fits_bed and solids hold for every piece).
+in: then fits_bed and solids hold for every piece). Of a Note with a circuit (CIRCUIT): circuit.parts, circuit.nets,
+circuit.shorts (nets joined under two names), circuit.unconnected (pins joined to nothing); with a board (BOARD, COPPER):
+pcb.unrouted (pieces of nets that copper does not join), pcb.clearance_mm (the least between two nets),
+pcb.clearance_broken, pcb.width_min, pcb.drill_min, pcb.layers, pcb.parts, pcb.vias, pcb.track_mm, and pcb.differs
+(where the board's pads are joined otherwise than the schematic says).
 """
 import json
 import re
@@ -59,6 +63,11 @@ def measurements(result: dict) -> dict:
         for k in ("count", "unlit", "density_ratio", "current_a", "leds_total"):
             if px.get(k) is not None:
                 m[f"pixels.{light}.{k}"] = px[k]
+    el = result.get("electronics")
+    if el:      # a circuit and a board (CIRCUIT, BOARD, COPPER): monet/circuit.py and monet/pcb.py say what each is
+        from . import circuit, pcb
+        m.update(circuit.measurements(el.get("circuit")))
+        m.update(pcb.measurements(el.get("board")))
     pieces = result.get("pieces")
     if pieces:     # what is printed is the pieces: one solid each, and each on the bed
         m["pieces"] = len(pieces)

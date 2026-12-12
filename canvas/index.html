@@ -31,8 +31,8 @@
     <b aria-label="MONET"><span data-t="M">M</span><canvas class="hole" aria-hidden="true"></canvas><span data-t="NET">NET</span></b>
     <span class="chip" id="chip"></span>
     <button id="project" title="the projects of this workspace: open one, start one, download, upload or delete"><span id="projectName">no project</span><span class="chev"></span></button>
-    <span class="rooms" title="six places to work: a drawing on a face, one part, the parts put together, how they move, the project in words (its brief, docs and scripts), and what its parts are made of (their materials)">
-      <button data-room="sketch">Sketch</button><button data-room="part">Part</button><button data-room="assembly">Assembly</button><button data-room="motion">Motion</button><button data-room="docs">Docs</button><button data-room="materials">Materials</button>
+    <span class="rooms" title="eight places to work: a drawing on a face, one part, the parts put together, how they move, the project in words (its brief, docs and scripts), what its parts are made of (their materials), and its electronics: the circuit drawn and run, and the board">
+      <button data-room="sketch">Sketch</button><button data-room="part">Part</button><button data-room="assembly">Assembly</button><button data-room="motion">Motion</button><button data-room="docs">Docs</button><button data-room="materials">Materials</button><button data-room="schematic" title="the circuit of a Note: drawn, wired and run">Schematic</button><button data-room="pcb" title="the board of a Note: its copper layer by layer, its parts on it">PCB</button>
     </span>
     <span class="sp"></span>
     <span class="muted" id="wsName"></span>
@@ -57,6 +57,14 @@
     <section data-card="side-materials" data-rooms="materials">
       <div class="fold" data-fold="side-materials"><span class="chev"></span><span class="head">Materials</span></div>
       <div class="body" id="materialsList"></div>
+    </section>
+    <section data-card="side-schematic" data-rooms="schematic">
+      <div class="fold" data-fold="side-schematic"><span class="chev"></span><span class="head">Schematic</span></div>
+      <div class="body" id="schematicList"></div>
+    </section>
+    <section data-card="side-pcb" data-rooms="pcb">
+      <div class="fold" data-fold="side-pcb"><span class="chev"></span><span class="head">PCB</span></div>
+      <div class="body" id="pcbList"></div>
     </section>
     <section data-card="side-notes" data-rooms="sketch part assembly motion">
       <div class="fold" data-fold="side-notes"><span class="chev"></span><span class="head">Notes</span></div>
@@ -165,6 +173,8 @@
 
   <section class="docs" id="docs" data-rooms="docs"></section>
   <section class="docs mats" id="materials" data-rooms="materials"></section>
+  <section class="docs elec" id="schematic" data-rooms="schematic"></section>
+  <section class="docs elec" id="pcb" data-rooms="pcb"></section>
 
   <div class="panel">
     <div class="find"><input id="find" type="search" placeholder="Find: an object, a check, a joint, a tag…   /" autocomplete="off" spellcheck="false"

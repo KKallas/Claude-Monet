@@ -38,13 +38,34 @@ import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import bom as boms, derive, feynman, joints, lights as lamps, materials, note as notes, runner, semmelweis
+from . import bom as boms, circuit as circuits, derive, feynman, joints, lights as lamps, materials, note as notes, pcb, runner, semmelweis
 
 ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
 EXPORTS = {"stl": "model/stl", "3mf": "model/3mf", "step": "model/step", "glb": "model/gltf-binary"}
 ACTIONS = {"pause": ("hold",), "goto": ("to",)}    # the verbs of the timeline's action line and what each may say more
 MAX_SOURCE = 200_000
+MAX_ELECTRONICS = 1_500_000      # a Note with a circuit and a board in it (CIRCUIT, BOARD, COPPER): thousands of tracks, a row each
+# what an electronics Note starts as, made in the canvas (Schematic room, New): an empty circuit and a small board
+ELECTRONICS_TEMPLATE = '''"""
+{name}: a circuit and its board.
+
+Rules
+- the board's pads are joined as the schematic says
+"""
+from monet import pcb
+
+CIRCUIT = {{"parts": {{}}, "wires": [], "labels": []}}
+
+BOARD = {{"outline": [[0, 0], [50, 0], [50, 30], [0, 30]], "thickness": 1.6, "layers": ["top", "bottom"], "footprints": {{}}, "parts": {{}}}}
+
+COPPER = {{"nets": {{}}}}
+
+
+def build():
+    """The board with its holes, and a plain block on every part that has a body."""
+    return pcb.build(BOARD)
+'''
 # The brief: the project in words, for whoever picks it up next (a person, or an agent on another computer with an
 # hour of somebody's tokens): what it is, where its repository and its issues are, what is done, what comes next.
 # One Markdown file beside the Notes; it travels with the folder, the archive and every saved version.
@@ -167,6 +188,7 @@ def now() -> str:
 _solid_cache: dict = {}
 _mesh_cache: dict = {}
 _facts_cache: dict = {}
+_electronics_cache: dict = {}      # what is said of a circuit and a board, by what they are
 
 
 def _mesh(out_dir: Path) -> tuple:
@@ -1371,7 +1393,8 @@ class Project:
         printed = sorted({e["print"] for e in bom_spec.values() if isinstance(e, dict) and isinstance(e.get("print"), str)
                           and notes.NAME_RE.match(e["print"])})       # names of Notes of this project, never paths
         stamp = json.dumps([str(out), (out / "model.glb").stat().st_mtime_ns if (out / "model.glb").exists() else 0, r.get("literals"),
-                            [parsed[k] for k in ("material", "materials", "mass", "bom", "drives")], self.settings.get("material"),
+                            [parsed[k] for k in ("material", "materials", "mass", "bom", "drives")],
+                            sha(json.dumps([parsed.get(k) for k in ("circuit", "board", "copper")], sort_keys=True, default=str)), self.settings.get("material"),
                             self.settings.get("printer"), self.settings.get("looks"), sorted(self.own_materials()),
                             {n: [self.note_material(n), (self.cached(n) or {}).get("fingerprint")] for n in printed}],
                            sort_keys=True, default=str)
@@ -1409,6 +1432,8 @@ class Project:
             got["bom"] = boms.roll_up(spec, r.get("parts") or [], rows, keep,
                                       lambda q: boms.length_along(verts, tris, geo["faces"], by_name.get(q["name"], q)),
                                       self._printed, (self.printer or {}).get("bed"))
+        if any(parsed.get(k) for k in ("circuit", "board", "copper")):      # a circuit, a board: what a check can hold of them
+            got["electronics"] = self._electronics_facts(parsed)
         if len(_facts_cache) > 32:
             _facts_cache.clear()
         _facts_cache[stamp] = got
@@ -1494,6 +1519,12 @@ class Project:
                     "waiting": "build the Note again: a build finds the pixels and the LEDs under them"}
         if wrong:
             rows.append({"id": "lights", "what": "LIGHTS", "ok": False, "value": False, "expect": "= True", "why": "; ".join(wrong), "by": "monet"})
+        el = r.get("electronics")
+        if el:      # the circuit and the board in short (the Schematic and PCB rooms show the whole): the agent reads it here
+            out["electronics"] = {k: {x: v for x, v in el[k].items() if x not in ("netlist", "pieces", "broken", "stack")} for k in ("circuit", "board") if el.get(k)}
+            wrong = [w for k in ("circuit", "board") for w in (el.get(k) or {}).get("problems", [])] + ([el["error"]] if el.get("error") else [])
+            if wrong:
+                rows.append({"id": "electronics", "what": "CIRCUIT, BOARD, COPPER", "ok": False, "value": False, "expect": "= True", "why": "; ".join(wrong[:6]), "by": "monet"})
         if mats.get("problems"):
             rows.append({"id": "facts", "what": "MATERIAL, MATERIALS, MASS, BOM", "ok": False, "value": False, "expect": "= True",
                          "why": "; ".join(mats["problems"]), "by": "monet"})
@@ -1504,9 +1535,11 @@ class Project:
     # ---- writing -----------------------------------------------------------------
     def write(self, name: str, source: str, agent: bool = False, report: bool = True) -> dict:
         path = self._path(name)
-        if len(source) > MAX_SOURCE:
+        if len(source) > MAX_ELECTRONICS:
             raise Problem("that is too long for a Note")
         parsed = notes.parse(source)
+        if len(source) > MAX_SOURCE and not any(parsed.get(k) for k in ("circuit", "board", "copper")):
+            raise Problem("that is too long for a Note")
         with self.lock:
             if agent and path.exists() and self.is_note(name):
                 lc = self.load_check(name)
@@ -1545,6 +1578,84 @@ class Project:
     def set_joints(self, name: str, joints: dict, ground=None) -> dict:
         with self.lock:
             return self.write(name, notes.set_joints(self.read(name), joints, ground))
+
+    # ---- electronics: a Note's CIRCUIT, BOARD and COPPER (circuit.py, pcb.py); read and written, never run ----------
+    def _electronics_facts(self, parsed: dict) -> dict:
+        """What is said of a Note's circuit and board, by what they are (worked out once for each state of them)."""
+        key = sha(json.dumps([parsed.get(k) for k in ("circuit", "board", "copper")], sort_keys=True, default=str))
+        if key in _electronics_cache:
+            return _electronics_cache[key]
+        out = {}
+        try:
+            c = circuits.clean(parsed.get("circuit")) if parsed.get("circuit") else None
+            b = pcb.clean_board(parsed.get("board")) if parsed.get("board") else None
+            cu = pcb.clean_copper(parsed.get("copper"), b) if parsed.get("copper") and b else None
+            if c and c.get("parts"):
+                out["circuit"] = circuits.facts(c)
+            if b:
+                out["board"] = pcb.facts(b, cu or {}, circuits.board_nets(c) if c and c.get("parts") else None)
+        except (ValueError, TypeError, KeyError, AttributeError) as e:
+            out["error"] = str(e) or type(e).__name__
+        if len(_electronics_cache) > 16:
+            _electronics_cache.clear()
+        _electronics_cache[key] = out
+        return out
+
+    def electronics(self, name: str) -> dict:
+        """A Note's circuit and board as they are written, with what is said of them: for the Schematic and PCB rooms,
+        and for the agent. `sha`: what a change is sent back with, so one made meanwhile is not written over."""
+        parsed = notes.parse(self.read(name))
+        if parsed["error"]:
+            raise Problem(f"{name}: {parsed['error']}", 409)
+        got = {k: parsed.get(k) for k in ("circuit", "board", "copper")}
+        return {"project": self.name, "note": name, **got, "facts": self._electronics_facts(parsed),
+                "sha": sha(json.dumps(got, sort_keys=True, default=str)), "is_note": parsed["is_note"]}
+
+    def set_electronics(self, name: str, circuit=None, board=None, copper=None, was: str | None = None, agent: bool = False) -> dict:
+        """Write a Note's CIRCUIT, BOARD or COPPER (each the whole of it; None leaves one as it is). The rest of the
+        Note stays as written. A changed BOARD is a changed shape: the Note waits for a build."""
+        with self.lock:
+            now = self.electronics(name)
+            if was is not None and was != now["sha"]:
+                raise Problem(f"the circuit of {name} was changed meanwhile (by the agent, or in another window)", 409, current=now)
+            source = self.read(name)
+            try:
+                if circuit is not None:
+                    source = notes.set_literal(source, "CIRCUIT", circuits.clean(circuit))
+                if board is not None:
+                    board = pcb.clean_board(board)
+                    source = notes.set_literal(source, "BOARD", board)
+                if copper is not None:
+                    source = notes.set_literal(source, "COPPER", pcb.clean_copper(copper, board if board is not None else now["board"] or {}))
+            except ValueError as e:
+                raise Problem(str(e))
+            self.write(name, source, agent=agent, report=False)
+            return self.electronics(name)
+
+    def sync_electronics(self, name: str, was: str | None = None, agent: bool = False) -> dict:
+        """The schematic's parts and nets brought onto the board (`pcb.sync`): new parts beside the outline, the
+        nets' pads written again. Nothing on the board is moved or taken away."""
+        with self.lock:
+            now = self.electronics(name)
+            if was is not None and was != now["sha"]:
+                raise Problem(f"the circuit of {name} was changed meanwhile (by the agent, or in another window)", 409, current=now)
+            if not now["circuit"] or not now["board"]:
+                raise Problem(f"{name} needs a CIRCUIT and a BOARD for the one to be brought onto the other")
+            try:
+                circuit, board, copper, said = pcb.sync(circuits.clean(now["circuit"]), pcb.clean_board(now["board"]), now["copper"])
+            except ValueError as e:
+                raise Problem(str(e))
+            return {**self.set_electronics(name, circuit, board, copper, agent=agent), "said": said}
+
+    def new_electronics(self, name: str) -> dict:
+        """A Note to draw a circuit in and lay a board out for: made in the canvas, empty."""
+        if not notes.NAME_RE.match(name or ""):
+            raise Problem("a name of lowercase letters, digits and _, starting with a letter")
+        with self.lock:
+            if self._path(name).exists():
+                raise Problem(f"there is a {name} in {self.name} already", 409)
+            self.write(name, ELECTRONICS_TEMPLATE.format(name=name), report=False)
+            return self.electronics(name)
 
     def pose(self, name: str, given: dict | None = None, free: dict | None = None) -> dict:
         """What the parts hit with the joints at these values (and free parts where `free` puts them): from the
@@ -1818,9 +1929,10 @@ class Project:
         sources = {name: self.read(name) for name in self.files()}
         parsed = {name: notes.parse(src) for name, src in sources.items()}
         note_names = {name for name, d in parsed.items() if d["is_note"]}
+        el = lambda name: {k: True for k in ("circuit", "board") if parsed[name].get(k)}      # the Schematic and PCB rooms list these
         for name, src in sources.items():
             if name not in note_names:
-                rows.append({"name": name, "kind": "module"})
+                rows.append({"name": name, "kind": "module", **el(name)})
                 continue
             r = self.cached(name)
             fresh = self._fresh(r)
@@ -1835,6 +1947,7 @@ class Project:
                 "saved": bool(head and name in head["notes"]),
                 "changed": not (saved_src and saved_src.exists() and saved_src.read_text() == src),
                 "seconds": (times.get(name) or {}).get("seconds"),      # of its last good build, on the agent's computer
+                **el(name),
             })
         # what each one uses: the files it imports, and the Notes its PLACED puts at its snap points (read, never run)
         uses = self._uses(sources, parsed)

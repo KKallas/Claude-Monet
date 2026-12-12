@@ -88,7 +88,7 @@ def test_the_key_alone_opens_the_agents_door(app, live, mari):
     assert c.get("/w/mari/api/state").json()["mine"] is True and "remote" not in c.get("/w/mari/api/state").json()      # no switch, no clock
     nobody = TestClient(app)        # not logged in, nothing switched on: the key is what opens it
     s = nobody.post(f"{link}/agent/status", json={}).json()
-    assert s["projects"] == ["mg400_rakis", "starter"] and s["pages"] == [] and "remote" not in s
+    assert s["projects"] == ["blinker", "mg400_rakis", "starter"] and s["pages"] == [] and "remote" not in s
     assert nobody.get(f"{link}/file/p/starter/n/rod_foot/render.png").status_code == 200
     tools = set(nobody.get(f"{link}/agent").json()["tools"])
     assert {"screen", "goto", "view", "status"} <= tools and "page" not in tools      # no code of the agent's runs in the canvas

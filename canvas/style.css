@@ -402,6 +402,67 @@ body[data-room="docs"] .app > .view, body[data-room="docs"] .app > .panel { disp
 .app > .docs { position: relative; }
 .app > .docs.termed { padding-bottom: var(--term-h, 0px); }      /* the terminal lies along its bottom (terminal.js place()) */
 body[data-room="materials"] .app > .view, body[data-room="materials"] .app > .panel { display: none; }
+/* Electronics: the Schematic and PCB rooms (schematic.js, pcb.js) lie over the view as Docs and Materials do */
+body[data-room="schematic"] .app > .view, body[data-room="schematic"] .app > .panel, body[data-room="pcb"] .app > .view, body[data-room="pcb"] .app > .panel { display: none; }
+.sch-bar { flex-wrap: wrap; row-gap: 6px; }
+.sch-bar button { padding: 4px 9px; }
+.sch-tools { display: inline-flex; align-items: center; gap: 2px; }
+.sch-tools button { border: 1px solid transparent; background: transparent; font-weight: 500; }
+.sch-tools button:hover { background: rgba(94, 246, 255, .07); }
+.sch-tools button.on, .sch-bar > button.on { color: var(--accent); background: rgba(94, 246, 255, .12); border-color: rgba(94, 246, 255, .35); }
+.sch-sheets { display: inline-flex; gap: 2px; }
+.sch-sheets button { min-width: 26px; padding: 3px 7px; font-weight: 500; }
+.sch-sheets button.on { color: var(--accent); border-color: rgba(94, 246, 255, .45); }
+.sch-speed { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); }
+.sch-speed input { width: 90px; }
+.sch-time { min-width: 86px; font-size: 12px; color: var(--text-muted); }
+.sch-body { gap: 0; }
+.sch-stage { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #121620; }
+.sch-stage > canvas:first-child { flex: 1; min-height: 0; width: 100%; display: block; outline: 0; touch-action: none; }
+.sch-scope { flex: 0 0 120px; height: 120px; width: 100%; display: block; border-top: 1px solid var(--border); background: #0e1119; }
+.sch-scope[hidden] { display: none; }
+.sch-status { position: absolute; left: 12px; bottom: 8px; right: 12px; font-size: 12px; color: var(--text-muted); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sch-stage:has(.sch-scope:not([hidden])) .sch-status { bottom: 128px; }
+.sch-status.err { color: var(--err, #ff6b6b); }
+.sch-ask { position: absolute; width: 170px; padding: 4px 8px; color: var(--text-bright); background: var(--bg-elevated); border: 1px solid var(--accent); border-radius: 4px; font: 13px 'Share Tech Mono', ui-monospace, monospace; }
+.sch-ask[hidden] { display: none; }
+.sch-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 30px; line-height: 1.7; pointer-events: none; }
+.sch-empty[hidden] { display: none; }
+.sch-side { flex: 0 0 300px; min-width: 0; overflow: auto; padding: 10px; border-left: 1px solid var(--border); background: var(--bg-surface); font-size: 13px; }
+.sch-side .card h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--text-bright); }
+.sch-side .card h3 .muted { font-weight: 400; font-size: 12px; margin-left: 4px; }
+.sch-side .why { padding: 3px 0; font-size: 12px; overflow-wrap: anywhere; }
+.sch-side .why.err, .sch-side .fact.bad { color: var(--err, #ff6b6b); }
+.sch-side .fact { padding: 3px 0; }
+.sch-side .fact.ok { color: var(--ok, #6ee7a0); }
+.sch-side p.muted { margin: 8px 0 0; font-size: 12px; }
+.sch-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; color: var(--text-muted); }
+.sch-row input:not([type="range"]) { flex: 1; min-width: 0; padding: 3px 7px; color: var(--text); background: var(--bg-body); border: 1px solid var(--border); border-radius: 4px; font: 13px 'Share Tech Mono', ui-monospace, monospace; }
+.sch-row input[type="range"] { flex: 1; min-width: 0; }
+.sch-pins { margin-top: 6px; max-height: 240px; overflow: auto; }
+.sch-pins > div { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; font-size: 12px; }
+.sch-pins .k { color: var(--text-muted); }
+.sch-more summary { cursor: pointer; font-size: 12px; padding: 3px 0; }
+.sch-more .mono, .sch-padlist { font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; margin-top: 6px; }
+.sch-nets { max-height: 300px; overflow: auto; }
+.sch-nets button, button.pcb-jump { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 2px 6px; border: 0; background: transparent; font-size: 12px; font-weight: 400; text-align: left; }
+.sch-nets button:hover, button.pcb-jump:hover { background: rgba(94, 246, 255, .07); }
+.sch-nets button.on { color: var(--accent); background: rgba(94, 246, 255, .1); }
+.sch-nets button span:first-child, button.pcb-jump span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sch-palette { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 2px 12px 4px; }
+.sch-palette button { padding: 3px 6px; font-size: 12px; font-weight: 500; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: transparent; }
+.sch-palette button.on { color: var(--accent); border-color: rgba(94, 246, 255, .45); background: rgba(94, 246, 255, .1); }
+button.docs-file.sch-new { color: var(--text-muted); }
+.sch-newname { display: block; width: calc(100% - 28px); margin: 4px 14px; padding: 4px 8px; color: var(--text); background: var(--bg-body); border: 1px solid var(--border); border-radius: 4px; font: 12px 'Share Tech Mono', ui-monospace, monospace; }
+.sch-newname[hidden] { display: none; }
+.pcb-layer { display: flex; align-items: center; gap: 7px; padding: 3px 14px; font-size: 13px; cursor: pointer; }
+.pcb-layer .name { flex: 1; min-width: 0; }
+.pcb-layer.on .name { color: var(--accent); font-weight: 600; }
+.pcb-layer .swatch, .pcb-stack .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 2px; flex: none; }
+.pcb-layer .mono { font-size: 11px; }
+.pcb-stack { margin: 4px 0 6px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 4px; }
+.pcb-stack > div { display: flex; align-items: center; gap: 7px; padding: 1px 0; font-size: 12px; }
+.pcb-stack > div > span:nth-child(2) { flex: 1; }
 /* Materials: a material's files beside it drawn on a ball and a block (materials.js) */
 .mats-body { gap: 0; }
 .mats-code { flex: 1 1 55%; min-width: 0; min-height: 0; display: flex; flex-direction: column; }

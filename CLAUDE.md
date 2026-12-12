@@ -284,6 +284,27 @@ wrong:
   pixels still work) after a `PRELUDE` (Surface, hex, base, seen, noise, printed). One that does not compile is drawn
   plain (`watchErrors`, `brokenShaders` in canvas.js) and the room shows the compiler's words by line (`#line 1 1`).
   Physical properties for simulations come later, as more files in the folder (`MATERIAL_FILES`).
+- **Electronics** (Kaspar, 2026-12-11: "electronics section schematic and pcb board pages … similar to falstad … the
+  pcb would use the same 3d engine with layer stack heights and vector masks … the components can be done in the
+  current 3d design and used to the pcb in an assembly … test case would be the adamlight node"): two more tabs,
+  `S.over = 'schematic' | 'pcb'` lying over the room as Docs does (`canvas/schematic.js`, `canvas/pcb.js`). How it is
+  kept was Claude's choice, his to change: **three plain literals in the Note**, `CIRCUIT` and `COPPER` facts
+  (`note.FACTS`, out of `geometry_key`), `BOARD` read by `build()` (`pcb.build(BOARD, bodies=…)`), so a part moved
+  waits for a build as `PLACED` does. A Note with them may be bigger than `MAX_SOURCE` (`MAX_ELECTRONICS`).
+  **The netlist is never written**: `monet/circuit.py` and `canvas/circuit.js` work it out by the same rules (what
+  touches, what bears the same name; `tests/netlist.json` holds the two together) from the one device list,
+  `canvas/symbols.json`. `monet/pcb.py` says of a board without a kernel what is not routed, the clearance and
+  whether it is as the schematic says (`facts`; `feynman` offers them as `circuit.*` and `pcb.*`), and `sync` brings
+  a schematic's parts and nets onto the board (footprints by name: `monet/footprints.py`). The person's door:
+  `GET/PUT …/n/<note>/electronics` (with the `sha` read, 409 against writing over a change), `POST …/electronics`
+  (a new one), `POST …/electronics/sync`; the agent's: `electronics`, `write_electronics`, `board_from_schematic`
+  (no check among them). The simulator (`canvas/sim.js`: modified nodal analysis, backward Euler) runs in the page
+  only: the server simulates nothing. The PCB room has a renderer of its own with `look.js`; each layer is a
+  group at `stackOf()` plus the Stack slider's spread, a pour is a Canvas 2D mask, the parts are the Note's build
+  (by `faces.json` parts, when the row is `built`) else blocks of the footprints' `body`. `monet/eagle.py`
+  (`monet.py eagle`) writes a Note from an Eagle design **on the person's computer**, never on the server. The
+  node's files stay in its own repository (`tests/test_electronics.py` reads them from beside this one and skips
+  without them); the `blinker` template is Monet's own example, and every new workspace gets it.
 - **`skill/monet/` is the single source of the agent's instructions**: the skill zip and the
   `guide` tool both serve it. When behaviour changes, change it there.
 

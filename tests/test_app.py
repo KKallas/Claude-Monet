@@ -124,7 +124,7 @@ def test_nothing_of_a_workspace_without_a_login(app, reg):
         # there is no signing up
         assert nobody.post("/api/start", json={}).status_code == 404 and nobody.get("/api/register").status_code == 404
         # the agent key opens the agent's door, and only that: not the person's
-        assert nobody.post(f"/w/{reg['id']}/agent/status", json={}).json()["projects"] == ["mg400_rakis", "starter"]
+        assert nobody.post(f"/w/{reg['id']}/agent/status", json={}).json()["projects"] == ["blinker", "mg400_rakis", "starter"]
         assert nobody.get(f"/w/{reg['id']}/agent/status").status_code == 405      # tools are called by POST
         assert nobody.get(f"/w/{reg['id']}/api/state").status_code == 401
         assert nobody.delete(f"/w/{reg['id']}/api/p/starter/n/rod_foot/checks/bed").status_code == 401
@@ -134,7 +134,7 @@ def test_nothing_of_a_workspace_without_a_login(app, reg):
 
 def test_logging_in_the_card_the_password_and_the_wrong_one(app, admin):
     made = admin.post("/api/users", json={"username": "jaan", "name": "Jaan"}).json()["user"]
-    assert made["hasPassword"] is False and made["projects"] == ["mg400_rakis", "starter"]
+    assert made["hasPassword"] is False and made["projects"] == ["blinker", "mg400_rakis", "starter"]
     with browser(app) as c:
         assert c.get(f"/api/login/card/{made['card']}").json() == {"username": "jaan", "name": "Jaan", "hasPassword": False}
         # a username alone cannot set a first password: knowing a name is not enough to claim the account
@@ -420,7 +420,7 @@ def test_what_agents_change_is_written_down(app, admin, client, reg):
 
 def test_projects_are_archived_uploaded_and_deleted_by_the_person_only(app, admin, client, reg):
     rows = {p["name"]: p for p in client.get("/w/mari/api/projects").json()["projects"]}
-    assert set(rows) == {"mg400_rakis", "starter"} and rows["starter"]["version"] >= 1 and rows["mg400_rakis"]["notes"] == 10
+    assert set(rows) == {"blinker", "mg400_rakis", "starter"} and rows["starter"]["version"] >= 1 and rows["mg400_rakis"]["notes"] == 10
     got = client.get("/w/mari/api/p/starter/archive.zip")
     assert got.headers["content-type"] == "application/zip" and 'filename="starter.zip"' in got.headers["content-disposition"]
     zipped = {"content": got.content, "headers": {"content-type": "application/zip"}}
@@ -439,7 +439,7 @@ def test_projects_are_archived_uploaded_and_deleted_by_the_person_only(app, admi
         for tool in ("delete_project", "upload_project", "archive"):
             assert nobody.post(f"{agent}/agent/{tool}", json={"project": "copy"}).status_code == 404
     assert client.delete(f"{agent}/api/p/copy").status_code == 404 and "copy" in client.get("/w/mari/api/state").json()["projects"]
-    assert client.delete("/w/mari/api/p/copy").json() == {"deleted": "copy", "projects": ["mg400_rakis", "starter"]}
+    assert client.delete("/w/mari/api/p/copy").json() == {"deleted": "copy", "projects": ["blinker", "mg400_rakis", "starter"]}
     assert client.delete("/w/mari/api/p/copy").status_code == 404 and client.get("/w/mari/api/p/copy").status_code == 404
     log = admin.get("/api/users").json()["log"]
     assert [e["project"] for e in log if e["type"] in ("project-upload", "project-delete") and e["user"] == "mari"] == ["copy", "copy"]
@@ -837,3 +837,49 @@ def test_the_agent_makes_a_project_of_a_design(client, reg, app):
     assert any(e.get("tool") == "project_of" and e.get("made") == "mg400" for e in log)
     for name in ("mg400", "two-machines"):
         assert client.delete(f"{h}/{name}").status_code == 200
+
+
+def test_the_circuit_and_the_board_of_a_note_at_both_doors(app, client, reg):
+    """Electronics: the Schematic and PCB rooms read and write a Note's CIRCUIT, BOARD and COPPER at the person's door,
+    with the sha they were read with; the agent has its own tools for the same, and neither door answers the other."""
+    h, w = f"/w/{reg['name']}/api/p", f"/w/{reg['id']}/agent"
+    assert client.post(f"{h[:-2]}/projects", json={"name": "lamp-board", "template": "blinker"}).status_code == 200
+    n = f"{h}/lamp-board/n/blinker/electronics"
+    got = client.get(n).json()
+    assert got["facts"]["board"]["unrouted"] == 0 and got["facts"]["board"]["differs"] == [] and len(got["circuit"]["parts"]) == 15
+    circuit = got["circuit"]
+    circuit["parts"]["R2"]["value"] = "100k"
+    put = client.put(n, json={"circuit": circuit, "was": got["sha"]})
+    assert put.status_code == 200 and put.json()["sha"] != got["sha"]
+    late = client.put(n, json={"circuit": circuit, "was": got["sha"]})      # another window, still at the old one
+    assert late.status_code == 409 and late.json()["current"]["sha"] == put.json()["sha"]
+    assert client.put(n, json={"circuit": {"parts": {"X1": {"kind": "teapot", "at": [0, 0]}}}}).status_code == 400
+    rows = {r["name"]: r for r in client.get(f"{h}/lamp-board").json()["notes"]}
+    assert rows["blinker"]["state"] == "built" and rows["blinker"]["circuit"] and rows["blinker"]["board"]      # a circuit is no shape
+    # a circuit started in the canvas, and brought onto its board
+    made = client.post(f"{h}/lamp-board/electronics", json={"name": "amp"})
+    assert made.status_code == 200 and made.json()["circuit"] == {"parts": {}, "wires": [], "labels": []}
+    assert client.post(f"{h}/lamp-board/electronics", json={"name": "amp"}).status_code == 409
+    assert client.post(f"{h}/lamp-board/electronics", json={"name": "Amp 1"}).status_code == 400
+    two = {"parts": {"R1": {"kind": "resistor", "at": [0, 0]}, "R2": {"kind": "resistor", "at": [10.16, 0]}}, "wires": [], "labels": []}
+    sha = client.put(f"{h}/lamp-board/n/amp/electronics", json={"circuit": two, "was": made.json()["sha"]}).json()["sha"]
+    synced = client.post(f"{h}/lamp-board/n/amp/electronics/sync", json={"was": sha}).json()
+    assert synced["said"].startswith("2 parts put beside the board: R1, R2") and synced["circuit"]["parts"]["R1"]["footprint"] == "R0805"
+    assert list(synced["board"]["parts"]) == ["R1", "R2"] and synced["facts"]["board"]["unrouted"] == 1 and synced["facts"]["board"]["differs"] == []
+    # the agent's door: its own tools, by its key
+    seen = client.post(f"{w}/electronics", json={"project": "lamp-board", "note": "blinker"}).json()
+    assert seen["facts"]["circuit"]["netlist"]["B2"] == ["C1.2", "Q2.B", "R2.2"] and "circuit" not in seen and seen["canvas"].endswith("#lamp-board/blinker")
+    whole = client.post(f"{w}/electronics", json={"project": "lamp-board", "note": "blinker", "whole": True}).json()
+    board = whole["board"]
+    board["parts"]["J1"]["at"] = [23, 22]
+    wrote = client.post(f"{w}/write_electronics", json={"project": "lamp-board", "note": "blinker", "board": board}).json()
+    assert wrote["written"] and wrote["facts"]["board"]["unrouted"] == 1      # the header left its track
+    assert client.post(f"{w}/status", json={"project": "lamp-board"}).json()["notes"][1]["state"] == "stale"      # a board moved waits for a build
+    assert client.post(f"{w}/write_electronics", json={"project": "lamp-board", "note": "blinker", "copper": {"nets": {"A": {"pads": ["R9.1"], "tracks": {"in7": []}}}}}).status_code == 400
+    again = client.post(f"{w}/board_from_schematic", json={"project": "lamp-board", "note": "amp"}).json()
+    assert again["said"].startswith("no new parts") and again["written"]
+    with browser(app) as nobody:
+        assert nobody.get(n).status_code == 401 and nobody.put(n, json={"circuit": two}).status_code == 401
+        assert nobody.post(f"/w/{reg['id']}/api/p/lamp-board/n/amp/electronics/sync", json={}).status_code == 401      # the key opens no route of the person's
+        assert nobody.post(f"/w/{reg['name']}/agent/electronics", json={"project": "lamp-board", "note": "blinker"}).status_code == 404
+    assert client.delete(f"{h}/lamp-board").status_code == 200

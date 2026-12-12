@@ -105,8 +105,12 @@ def set_joints(source: str, joints: dict, ground=None) -> str:
 # part that are no shape: what it is made of, what it weighs, the poses to check, what it is in a bill of materials,
 # what drives its joints, the lights in it (FACTS: read here, used by the server when it reports; none of them needs a
 # build)
-FACTS = ("MATERIAL", "MATERIALS", "MASS", "POSES", "BOM", "DRIVES", "KEEPOUT", "LIGHTS")
-LITERALS = ("TAGS", "JOINTS", "GROUND", "TIPS", "MATERIAL", "MATERIALS", "MASS", "POSES", "BOM", "DRIVES", "LIGHTS")
+# Electronics (monet/circuit.py, monet/pcb.py): CIRCUIT is the schematic and COPPER the tracks, vias and pours of a
+# board, both no shape; BOARD is the board itself, which build() reads (monet.pcb.build(BOARD)), so it stays in the
+# geometry key as anything the Note's code reads does
+FACTS = ("MATERIAL", "MATERIALS", "MASS", "POSES", "BOM", "DRIVES", "KEEPOUT", "LIGHTS", "CIRCUIT", "BOARD", "COPPER")
+LITERALS = ("TAGS", "JOINTS", "GROUND", "TIPS", "MATERIAL", "MATERIALS", "MASS", "POSES", "BOM", "DRIVES", "LIGHTS", "CIRCUIT", "BOARD", "COPPER")
+ELECTRONICS = ("CIRCUIT", "BOARD", "COPPER")
 
 
 def geometry_key(source: str) -> str:
@@ -150,6 +154,37 @@ def set_placed(source: str, placed: dict) -> str:
     """The Note with its PLACED (the instances of other Notes put at its snap points) replaced. build() reads it,
     so the shape changes: the agent builds the Note again."""
     return _replace(source, "PLACED", format_placed(placed).splitlines())
+
+
+WIDE = 150      # characters: a literal longer than this written on one line is broken, an item a line
+
+
+def _pretty(v, indent: str = "") -> list:
+    """A literal as lines: on one line where it fits, else an item (a key) a line, and so on inwards. So a circuit of
+    a thousand wires reads, and changes, a wire a line."""
+    flat = _lit(v)
+    if len(indent) + len(flat) <= WIDE or not isinstance(v, (dict, list, tuple)) or not v:
+        return [flat]
+    out, items = [], v.items() if isinstance(v, dict) else [(None, x) for x in v]
+    for k, x in items:
+        rows = _pretty(x, indent + "    ")
+        head = f"{json.dumps(str(k))}: " if k is not None else ""
+        out.append(f"{indent}    {head}{rows[0]}")
+        out += rows[1:]
+        out[-1] += ","
+    open_, close = ("{", "}") if isinstance(v, dict) else ("[", "]")
+    return [open_, *out, f"{indent}{close}"]
+
+
+def format_literal(name: str, value) -> str:
+    """NAME = the value, as Python and as a person reads it (format_tags is the same for TAGS)."""
+    rows = _pretty(value)
+    return "\n".join([f"{name} = {rows[0]}", *rows[1:]])
+
+
+def set_literal(source: str, name: str, value) -> str:
+    """The Note with one of its plain literals (CIRCUIT, BOARD, COPPER) replaced. Everything else stays as written."""
+    return _replace(source, name, format_literal(name, value).splitlines())
 
 
 TURNS = (0, 90, 180, 270)

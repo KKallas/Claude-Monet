@@ -26,6 +26,8 @@ import { found as foundNotes, noteStates, prune, query, sift } from './find.js';
 import { remote } from './remote.js';
 import { createTerminal } from './terminal.js';
 import { createDocs } from './docs.js';
+import { createSchematic } from './schematic.js';
+import { createPcb } from './pcb.js';
 import { createShare } from './share.js';
 import { grams, howWords, materialName, materialWords, partWords, poseLines, poseValues, torqueWords } from './facts.js';
 
@@ -51,7 +53,7 @@ const BASE = new THREE.Color('#b9c2d6'), PICK = new THREE.Color('#ffd23f'), CLAS
 // an assembly: every part in a colour of its own, quiet enough that a tag or a pointed-at face still stands out
 const PARTS = ['#8fa8d6', '#d6a58f', '#9cc7a4', '#c9a3d0', '#d4c58a', '#8fc7cf', '#d49aa8', '#a9b0e0', '#b8cf94', '#e0b48a', '#9fb8b0', '#c7b1a0'];
 
-let terminal = null, docs = null, share = null, mats = null;      // terminal.js, docs.js, share.js and materials.js, made further down
+let terminal = null, docs = null, share = null, mats = null, sch = null, pcb = null;      // terminal.js, docs.js, share.js, materials.js, schematic.js and pcb.js, made further down
 async function api(path, method = 'GET', body) {
   const file = body instanceof Blob;      // an archive goes as it is, anything else as JSON
   const r = await fetch(root + path, { method, headers: body ? { 'content-type': file ? 'application/zip' : 'application/json' } : {}, body: file ? body : body ? JSON.stringify(body) : undefined });
@@ -1198,6 +1200,8 @@ async function goRoom(room) {
   // Note changed meanwhile goes on under it, and leaving it goes back there
   // Materials lies over it the same way (materials.js)
   if (room === 'docs' || room === 'materials') { S.over = room; stopPlaying(); roomBar(); return room === 'docs' ? docs.show() : mats.show(); }
+  // Electronics: the circuit and the board of a Note (schematic.js, pcb.js) lie over it too; the Note that is open comes first
+  if (room === 'schematic' || room === 'pcb') { S.over = room; stopPlaying(); roomBar(); return room === 'schematic' ? sch.show(S.note) : pcb.show(S.note); }
   if (S.over) { S.over = null; roomBar(); if (room === S.room) return; }
   if (room === 'sketch') {
     if (S.room === 'sketch') return;
@@ -2684,6 +2688,8 @@ async function openNow(project, note, late) {
   styleAll(); paint(); showTag(); renderPanel(true); showLast(); assemblyBar(); showSnaps(); showGhosts(); syncLights(); showTimeline();
   if (S.over === 'docs') docs.poll();      // the Docs room over it: the list, and the open file if it changed and nothing is unsaved
   if (S.over === 'materials') mats.poll();      // the Materials room: the same
+  if (S.over === 'schematic') sch.poll();      // the circuit, if the agent changed it
+  if (S.over === 'pcb') pcb.poll();      // the board, and its parts once they are built
   if (other && moving()) timeline.settle();      // back in Motion: posed and lit as the timeline stands, not as built
 }
 
@@ -3279,10 +3285,11 @@ const hands = {
   where: () => ({ project: S.project, note: S.note, room: S.over ?? S.room, kind: kindOf(S.note) ?? null, ...(S.find ? { find: S.find } : {}) }),
   screen() {
     const words = (el) => (el?.innerText ?? '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-    const panel = words($('#panel'));
+    const panel = words(S.over === 'schematic' ? $('#schInfo') : S.over === 'pcb' ? $('#pcbInfo') : $('#panel'));
     return { ...hands.where(), notes: S.proj?.notes.map((n) => ({ name: n.name, kind: n.kind, state: n.state })) ?? [],
       selected: Object.fromEntries(Object.entries(S.sel).filter(([, set]) => set.size).map(([k, set]) => [NAMES[k][1], set.size])),
       hidden: [...S.hidden], ...(S.room === 'motion' ? { pose: S.pose } : {}), busy: B.text || null, compare: S.compare ? true : undefined,
+      ...(S.over === 'schematic' ? { electronics: sch.words() } : S.over === 'pcb' ? { electronics: pcb.words() } : {}),
       panel: panel.slice(0, 8000), ...(panel.length > 8000 ? { cut: true } : {}) };
   },
   async goto({ project = '', note = '', room = '', find, doc = '' } = {}) {
@@ -3297,6 +3304,10 @@ const hands = {
     return hands.where();
   },
   view() {
+    if (S.over === 'schematic' || S.over === 'pcb') {      // the circuit or the board, as its room shows it
+      const png = S.over === 'schematic' ? sch.picture() : pcb.picture();
+      if (png) return { ...hands.where(), png };
+    }
     renderer.render(scene, camera);      // drawn now and read at once: the drawing buffer holds until the frame is shown
     if (!(S.room === 'sketch' && sketch.state.active)) cube.draw(renderer, camera, controls.target, view.clientWidth, view.clientHeight);
     const src = renderer.domElement, k = Math.min(1, 1280 / src.width);
@@ -3329,6 +3340,20 @@ mats = createMaterials($('#materials'), $('#materialsList'), { project: () => S.
     if (proj.project !== S.project) return;
     S.proj = proj; S.rev = proj.rev;
     dress(); renderPanel(true);
+  } });
+// Electronics: a Note's circuit drawn and run (schematic.js), and its board layer by layer with its parts on it (pcb.js)
+const elec = { project: () => S.project, notes: () => S.proj?.notes ?? [], ask, tell, notice, call: roomCall,
+  async saved() {      // a circuit or a board written: the project again (which Notes have one, which wait for a build)
+    const proj = await api(`/p/${S.project}`);
+    if (proj.project !== S.project) return;
+    S.proj = proj; S.rev = proj.rev;
+    renderSide();
+  } };
+sch = createSchematic($('#schematic'), $('#schematicList'), { ...elec, pcb: (name) => goRoom('pcb').then(() => pcb.note === name || pcb.open(name)) });
+pcb = createPcb($('#pcb'), $('#pcbList'), { ...elec, schematic: (name) => goRoom('schematic').then(() => sch.note === name || sch.open(name)),
+  built(name) {      // the Note's build as it is now, for the parts on the board: none while it waits for one
+    const n = S.proj?.notes.find((x) => x.name === name);
+    return n?.state === 'built' ? { glb: `${root}/p/${S.project}/n/${name}/model.glb?r=${S.rev}`, faces: `${root}/p/${S.project}/n/${name}/faces.json?r=${S.rev}`, key: `${n.seconds}` } : null;
   } });
 // beside a shared study: a note on it, for GitHub (share.js)
 if (sharing) share = createShare($('#panel'), view, { share: () => S.state?.share, frame: () => timeline.frame, fps: () => timeline.anim.fps, length: () => timeline.anim.length,
@@ -3433,7 +3458,7 @@ versionNow().then((v) => {
 });
 document.addEventListener('visibilitychange', lookForNewer);
 
-window.monet = { S, terminal, docs, get mats() { return mats; }, get share() { return share; }, groups, cube, lookAlong, controls, get camera() { return camera; }, scene, holo, drawn, sheets, look, sketch, planes, select, pick, boxPick, goRoom,
+window.monet = { S, terminal, docs, get mats() { return mats; }, get sch() { return sch; }, get pcb() { return pcb; }, get share() { return share; }, groups, cube, lookAlong, controls, get camera() { return camera; }, scene, holo, drawn, sheets, look, sketch, planes, select, pick, boxPick, goRoom,
   axes, setJoint, goHome, play, stopPlaying, timeline, partPose, lamps, setLevel, startFilm, watchFilm, get film() { return film; }, get pictures() { return pictures; }, reach, tipAt: (name) => tipAt(model(), name, S.pose),
   ghosts, snapAt, placeAt: (name) => { S.placeAt = name; showSnaps(); renderPanel(true); } };   // for looking in from the console, and from scripts/shot.mjs
 resize();

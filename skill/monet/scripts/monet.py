@@ -28,6 +28,11 @@ builder with uv: https://docs.astral.sh/uv/).
                                              (of a named motion study: also camera, section, visible, clear, view)
                                              ("none" takes the animation away)
     monet.py bom <project> <note> [out.csv]  the bill of materials; with out.csv, also as a spreadsheet
+    monet.py electronics <project> <note>    a Note's circuit and board as the server reads them: the netlist, what is
+                                             not routed, the least clearance, where the board differs from the schematic
+    monet.py eagle <design.sch> <design.brd> [note.py]
+                                             an Eagle (or Fusion Electronics) design as a Note, with its CIRCUIT, BOARD and
+                                             COPPER: made here from the files, nothing sent (then: monet.py push)
     monet.py save <project> "message"        then: git add -A && git commit
     monet.py project-of <project> <note>     make a project of a design (named as the Note, its main), with all
                                              it uses and their checks; the project it came from stays as it was
@@ -259,6 +264,17 @@ def main(argv):
         KEPT.chmod(0o600)
         print(f"linked to {urllib.parse.urlsplit(a[0]).netloc}: kept in {KEPT}")
         return
+    if cmd == "eagle":      # made here from the files: no server in it
+        lib = SKILL / "lib" if (SKILL / "lib" / "monet" / "eagle.py").exists() else SKILL.parent.parent
+        if not (lib / "monet" / "eagle.py").exists():
+            sys.exit("monet: this skill has no eagle.py: start it again with the one line your canvas shows under Terminal (it fetches the skill)")
+        sys.path.insert(0, str(lib))
+        from monet import eagle
+        try:
+            eagle.main(a)
+        except (ValueError, OSError) as e:
+            sys.exit(f"monet: {e}")
+        return
     if not URL:
         sys.exit("monet: no agent link: run the one line your canvas shows under Terminal (it keeps the link here), or monet.py link <link>, or set MONET_URL to it (https://host/w/<agent key>)")
     if cmd == "local":
@@ -367,6 +383,8 @@ def main(argv):
         if len(a) > 2:
             get(csv_url, Path(a[2]), "fetching the bill of materials")
             print(a[2])
+    elif cmd == "electronics":
+        show(call("electronics", project=a[0], note=a[1]))
     elif cmd == "save":
         commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
         r = call("save", project=a[0], message=a[1] if len(a) > 1 else "", commit=commit)

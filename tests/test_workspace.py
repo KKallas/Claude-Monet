@@ -154,7 +154,7 @@ def test_a_workspace_is_made_the_first_time_it_is_asked_for(tmp_path):
     one, two = str(uuid.uuid4()), str(uuid.uuid4())
     assert all_.get(one) is None
     a = all_.of(one, "a")
-    assert a.id == one and set(a.projects()) == {"mg400_rakis", "starter"} and all_.get(one).meta["name"] == "a"
+    assert a.id == one and set(a.projects()) == {"blinker", "mg400_rakis", "starter"} and all_.get(one).meta["name"] == "a"
     assert {n["state"] for n in a.project("mg400_rakis").status()["notes"] if n["kind"] != "module"} == {"built"}      # open built
     a.project("starter").write("mine", "X = 1\n")
     assert "mine" in all_.of(one).project("starter").files()             # asked for again, it is the same one

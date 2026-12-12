@@ -1,0 +1,32 @@
+{
+ "checks": [
+  {
+   "id": "routed",
+   "what": "pcb.unrouted",
+   "equals": 0,
+   "why": "every net is joined by copper",
+   "by": "user"
+  },
+  {
+   "id": "as-drawn",
+   "what": "pcb.differs",
+   "equals": 0,
+   "why": "the board's pads are joined as the schematic says",
+   "by": "user"
+  },
+  {
+   "id": "clearance",
+   "what": "pcb.clearance_mm",
+   "min": 0.2,
+   "why": "no two nets nearer than 0.2 mm",
+   "by": "user"
+  },
+  {
+   "id": "no-shorts",
+   "what": "circuit.shorts",
+   "equals": 0,
+   "why": "no net under two names",
+   "by": "user"
+  }
+ ]
+}

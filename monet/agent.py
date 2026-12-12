@@ -159,6 +159,39 @@ def write_doc(c: Caller, project: str, path: str, text: str) -> dict:
     return {**out, "written": True}
 
 
+def electronics(c: Caller, project: str, note: str, whole: bool = False) -> dict:
+    """The circuit and the board of a Note (its CIRCUIT, BOARD and COPPER: plain literals, the guide's Electronics), as
+    the server reads them, nothing run: under `facts`, `circuit` (parts, nets, `netlist`: every net with its pins,
+    `single`: pins joined to nothing, `problems`) and `board` (size, layers and `stack`, `unrouted` and the `pieces`
+    of each net not joined by copper, `clearance_mm` and where it is `broken`, `differs`: where the board's pads are
+    joined otherwise than the schematic says). Read it after every change to a circuit or a board, as you read a
+    report. `whole`: the three literals too (a board's are hundreds of kB: ask only when you need them)."""
+    got = c.ws.project(project).electronics(note)
+    if not whole:
+        got = {k: v for k, v in got.items() if k not in ("circuit", "board", "copper")}
+    return {**got, "canvas": c.canvas(project, note)}
+
+
+def write_electronics(c: Caller, project: str, note: str, circuit: dict | None = None, board: dict | None = None, copper: dict | None = None) -> dict:
+    """Write a Note's CIRCUIT, BOARD or COPPER, each the whole of it (what you leave out stays as it is; the rest of
+    the Note stays as written). Checked as it is taken: what is wrong is said, and nothing is written. Answers what
+    `electronics` does. A changed BOARD is a changed shape: build the Note again (`monet.py build`). For a design made
+    in Eagle or Fusion Electronics: `monet.py eagle design.sch design.brd note.py` writes the Note from its files."""
+    p = c.ws.project(project)
+    got = p.set_electronics(note, circuit, board, copper, agent=True)
+    return {**{k: v for k, v in got.items() if k not in ("circuit", "board", "copper")}, "written": True, "canvas": c.canvas(project, note)}
+
+
+def board_from_schematic(c: Caller, project: str, note: str) -> dict:
+    """Bring a Note's schematic onto its board: every part of the CIRCUIT that goes on a board and is not on it yet is
+    put beside the outline (with its device's usual footprint where it names none: R0805, SOT23, …), and the nets'
+    pads in COPPER are written again from the netlist. Nothing on the board is moved or taken away. Then place the
+    parts (`write_electronics` with the BOARD: each part's `at`, `rot`, `side`) and route, or leave that to the person
+    in the PCB room. Answers what `electronics` does, with `said`: what was done."""
+    got = c.ws.project(project).sync_electronics(note, agent=True)
+    return {**{k: v for k, v in got.items() if k not in ("circuit", "board", "copper")}, "written": True, "canvas": c.canvas(project, note)}
+
+
 def kept(c: Caller, project: str) -> dict:
     """What the project keeps beside its Notes and its brief, as files: each Note's checks (`NOTE.checks.json`)
     and the settings (`monet.json`: printer, material, looks, animations). Monet local writes them into the project's
@@ -406,8 +439,9 @@ def screen(c: Caller) -> dict:
 
 def goto(c: Caller, project: str = "", note: str = "", room: str = "", find: str | None = None, doc: str = "") -> dict:
     """Take the user's open canvas to a project, a Note in it, and/or an area: sketch, part, assembly, motion, docs
-    (the project's brief, docs and scripts; `doc` opens one there: `docs/wiring.md`, or a Note as `name.py`) or
-    materials (Monet's and the project's; `doc` as `materials/NAME/shader.glsl` opens one there). They see it happen. Use it to show them what you made or changed. Answers where the canvas is now.
+    (the project's brief, docs and scripts; `doc` opens one there: `docs/wiring.md`, or a Note as `name.py`),
+    materials (Monet's and the project's; `doc` as `materials/NAME/shader.glsl` opens one there), or schematic and pcb
+    (the circuit and the board of `note`: a Note with a CIRCUIT, a BOARD). They see it happen. Use it to show them what you made or changed. Answers where the canvas is now.
 
     `find` fills the canvas's Find box for them, as if they had typed it: the Notes' tree keeps the Notes whose name
     or checks match, and every list beside the view (checks, tags, parts, joints, the BOM) keeps the rows that match.
@@ -415,8 +449,8 @@ def goto(c: Caller, project: str = "", note: str = "", room: str = "", find: str
     agent added, `is:waiting` Notes not built for their source. "" clears it; left out, it stays as it is. Use it when
     they look for something to change by hand ("where is the check on the bed?": find the Note with `kept`, then
     goto(project, note, find="fits_bed")): a check is theirs to change, in the canvas, never yours."""
-    if room and room not in ("sketch", "part", "assembly", "motion", "docs", "materials"):
-        raise Problem("room is sketch, part, assembly, motion, docs or materials")
+    if room and room not in ("sketch", "part", "assembly", "motion", "docs", "materials", "schematic", "pcb"):
+        raise Problem("room is sketch, part, assembly, motion, docs, materials, schematic or pcb")
     if doc and not (workspace.is_doc(doc) or re.match(r"^[a-z][a-z0-9_]{0,47}\.py$", doc)):
         raise Problem("doc is a .md path of the project (docs/wiring.md), a Note as name.py, or materials/NAME/shader.glsl")
     if find is not None and len(str(find)) > 200:
@@ -519,10 +553,10 @@ def export(c: Caller, project: str, note: str, format: str = "3mf", version: str
             "bytes": path.stat().st_size, "format": format, "mime": EXPORTS[format]}
 
 
-TOOLS = {f.__name__: f for f in (guide, status, new_project, set_profile, brief, write_brief, docs, write_doc, kept, keep, read_note, write_note, sources, check, look, pose, reach,
+TOOLS = {f.__name__: f for f in (guide, status, new_project, set_profile, brief, write_brief, docs, write_doc, kept, keep, read_note, write_note, electronics, write_electronics, board_from_schematic, sources, check, look, pose, reach,
                                  animate, bom, selection, add_check, let_go, project_of, load_check, save, versions, diff, export,
                                  screen, goto, view)}
-READ_ONLY = {"guide", "status", "brief", "docs", "kept", "read_note", "sources", "check", "look", "pose", "reach", "bom", "selection",
+READ_ONLY = {"guide", "status", "brief", "docs", "kept", "read_note", "electronics", "sources", "check", "look", "pose", "reach", "bom", "selection",
              "load_check", "versions", "diff", "export", "screen", "view"}
 TRIED = {"goto"}     # written down before it runs: the person saw the page move, whether or not it got there
 
