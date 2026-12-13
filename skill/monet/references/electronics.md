@@ -154,6 +154,14 @@ like any other: it can be placed in a housing, checked for fit, weighed and show
 Design a part's body as a Note of its own when its shape matters (a connector that must reach a cut-out,
 a tall capacitor under a lid); leave the rest as blocks.
 
+In the PCB room a part left as a block is not drawn as one: the page works its package out from the
+footprint (two pads under a low body: a chip between metal caps; pads outside the body: bent legs;
+drilled pads: pins, or wires bent down into the holes) and solders every part to its pads. That is a
+picture only: the build, its mass and its fit are still the block's. So give a footprint a `body` whose
+size is the part's own (not its pads' box), and the picture is right. The metal and the solder are
+Monet's materials `copper` and `solder`; a project's own material of either name (`materials/copper/shader.glsl`)
+is drawn in its place.
+
 ## Checks
 
 What a check can hold (`add_check`): `circuit.parts`, `circuit.nets`, `circuit.shorts`,

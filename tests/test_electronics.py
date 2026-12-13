@@ -31,7 +31,7 @@ def test_the_canvas_reads_and_runs_circuits():
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
-    for name in ("circuit.test.mjs", "sim.test.mjs"):
+    for name in ("circuit.test.mjs", "sim.test.mjs", "packages.test.mjs"):
         done = subprocess.run([node, "--test", str(ROOT / "tests" / name)], capture_output=True, text=True, timeout=180)
         assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-2000:]
 
@@ -217,6 +217,16 @@ def test_the_blinker_is_a_board_with_its_parts_on_it(ws):
     rows = {n["name"]: n for n in p.status()["notes"]}
     assert rows["blinker"]["circuit"] and rows["blinker"]["board"] and rows["blinker"]["kind"] == "assembly" and "circuit" not in rows["led5"]
     assert set(rows["blinker"]["uses"]) == {"cap_radial", "led5", "resistor_axial", "to92"}
+
+
+def test_a_boards_metal_and_solder_are_materials_of_monets(ws):
+    """The PCB room draws plated metal by the shader of `copper` and solder by that of `solder`: two of Monet's own
+    materials, with a density each, in every project (a project's own of the same name is drawn in their place)."""
+    mats = ws.project("blinker").materials()
+    for name, density in (("copper", 8.96), ("solder", 7.4)):
+        assert not mats[name]["own"] and mats[name]["profile"]["density"] == density and mats[name]["profile"]["printed"] is False
+        code = mats[name]["files"]["shader.glsl"]
+        assert "void surface(inout Surface s)" in code and "s.metalness = 1.0" in code
 
 
 def test_a_circuit_changed_waits_for_nothing_and_a_board_moved_waits_for_a_build(workspaces):

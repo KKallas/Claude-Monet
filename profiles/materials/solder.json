@@ -1,0 +1,7 @@
+{
+ "name": "Solder",
+ "printed": false,
+ "density": 7.4,
+ "max_temp_c": 150,
+ "notes": "Lead-free solder (Sn96.5 Ag3 Cu0.5, melts at 217 C): what holds a part to its pads and fills the holes its pins go through. Not printed."
+}

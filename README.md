@@ -243,7 +243,7 @@ Materials, and for a Note with electronics **Schematic** and **PCB** (below).
   with a colour per part), *Hidden line*: only the lines, the hidden ones left out. Edges can be
   drawn over any of them.
 - **Materials**: each part has one, chosen per part in any colour; it is how the part looks and
-  what it weighs. Monet's own (PLA, PETG, ABS, ASA printed; aluminium, steel, POM, clear PC) and a
+  what it weighs. Monet's own (PLA, PETG, ABS, ASA printed; aluminium, steel, copper, solder, POM, clear PC) and a
   project's own, in a Materials room: a material is a folder of files, now its look
   (`shader.glsl`, a surface function in GLSL, drawn as it is typed on a ball and a block). Printed
   ones are drawn as a perfect 0.4 mm nozzle would leave them: 0.2 mm layers on the walls, 0.4 mm
@@ -375,7 +375,15 @@ of the canvas show them:
 - **PCB**: the board in the same 3D engine as the parts. Every copper layer lies at its height in the
   stack, and *Stack* pulls the layers apart to look between them; tracks, pads and vias are true shapes,
   a pour is a mask worked out in the page (its outline, less the other nets' copper grown by the
-  clearance). Parts are dragged and turned, tracks and vias drawn by hand.
+  clearance). Parts are dragged and turned, tracks and vias drawn by hand. A part the Note draws no body
+  for is drawn by what its footprint says (`canvas/packages.js`): a chip between its two metal caps, a
+  SOT or a SOIC on bent legs, pins and wires through the holes; and every part is soldered, a fillet on
+  each pad, a cone where a pin comes out, the hole filled. The metal is two of Monet's materials, drawn
+  by their shaders as a part's is: `copper` (one shader for every plated metal: tinned pads, legs and
+  pins, bare copper between the layers) and `solder`. A grid lies in the board's own plane (5, 1 and
+  0.25 mm). A layer is seen alone by its name in the bar or its number (0: all of them), *Wire* draws
+  the outline of every layer's copper through the board and the parts, *Layer colours* gives each layer
+  its own.
 
 There is no netlist in a Note: it is worked out from what touches and what bears the same name, by the
 same rules on the server (`monet/circuit.py`) and in the page (`canvas/circuit.js`). The server says of
@@ -536,7 +544,9 @@ canvas/       the browser view (three.js), no build step:
               surface.js     a material's shader.glsl put into three.js's physical material
               materials.js   the Materials room: Monet's materials and the project's, a preview
               schematic.js   the Schematic room: a circuit drawn, wired and run
-              pcb.js         the PCB room: the board in 3D, layer by layer, its parts on it
+              pcb.js         the PCB room: the board in 3D, layer by layer, its parts on it, soldered
+              packages.js    what stands on a footprint: body, terminals, legs, pins, solder (tested in node)
+              grid.js        a grid as one sheet: the ground under a part, the plane of a board
               circuit.js     the netlist as circuit.py works it out, and the circuit as the simulator takes it
               sim.js         the simulator: modified nodal analysis, a time step at a time (tested in node)
               symbols.json   the devices: how each is drawn, its pins, its model (read by circuit.py too)
@@ -614,8 +624,10 @@ the saved version with a build of it again. Back up `storage/` if the work matte
   straight (an arc comes in from Eagle as short lines); no Gerber or drill files yet, so a board is
   still made from its Eagle files. The simulation is for understanding (simple models, backward Euler:
   what rings is damped), a NOR latch pulsed for one step can flicker, and there is no AC analysis. A
-  footprint cannot be drawn in the canvas, and the parts on a board are plain blocks until the Note is
-  built. The stack is copper heights only: no prepreg, mask or impedance.
+  footprint cannot be drawn in the canvas. A part's package is guessed from its footprint (where the
+  pads lie against the body), so a QFN and a SOIC whose drawing includes its legs look alike, and a
+  body a Note drew is one colour, its legs too. The stack is copper heights only: no prepreg, mask or
+  impedance.
 - The ten-edit experiment below has not been run.
 
 ## First milestone: the MG400 work table

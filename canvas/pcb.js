@@ -1,8 +1,11 @@
 // The PCB room: the board of a Note (its BOARD and COPPER, plain literals: monet/pcb.py), drawn by the same engine as
 // the parts. Every copper layer lies at its own height in the stack (Stack pulls them apart to look between), tracks,
 // pads and vias are true shapes, a pour is a mask worked out here (its outline, less the other nets' copper grown by
-// the clearance), and the parts on the board are the Note's own build where there is one, else plain blocks of the
-// footprints' bodies. What the server says of the board (not routed, clearance, against the schematic) is beside it.
+// the clearance), and the parts on the board are the Note's own build where it draws them, else what their footprints
+// say (packages.js: a body with its terminals, legs and pins), each soldered to its pads. Two materials of Monet's do
+// the metal, by their shaders (surface.js, as the parts' are): `copper` for every plated metal (pads, legs, pins, the
+// copper between the layers) and `solder`. What the server says of the board (not routed, clearance, against the
+// schematic) is beside it.
 //
 // It lies over the room it was opened from, as Docs and Materials do. A part moved or turned rewrites BOARD (a shape:
 // the Note then waits for a build), a track or via drawn rewrites COPPER (a fact: nothing waits).
@@ -10,10 +13,17 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createLook } from './look.js';
+import { surfaceMaterial } from './surface.js';
+import { packageOf } from './packages.js';
+import { gridSheet } from './grid.js';
 import { esc } from './markdown.js';
 
 const TOP = '#e5484d', BOTTOM = '#3b82f6', INNER = ['#f5a524', '#2fbf71', '#b56cf5', '#19c2c2', '#e879a6', '#9aa33a'];
 const PICKED = '#ffe14d', SPREAD = 12;      // mm between two layers with Stack all the way out
+const TIN = '#d2d4d6', BARREL = '#c9a25a', COPPER = '#d08a5c';
+// where the project's materials are not at hand: the same two, plainer
+const METAL = 'void surface(inout Surface s) {\n  s.color = base(hex(0xd08a5c));\n  s.metalness = 1.0;\n  s.roughness = 0.34;\n}\n';
+const SOLDER = 'void surface(inout Surface s) {\n  s.color = base(hex(0xcfd2d4));\n  s.metalness = 1.0;\n  s.roughness = 0.2;\n}\n';
 const r4 = (v) => Math.round(v * 1e4) / 1e4;
 const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
 
@@ -96,13 +106,104 @@ function mesher() {
   };
 }
 
-/** The colour of a part's block, by the letters of its reference. */
+/** The outline of a core grown by its radius, as lines: what the wire overlay draws of a piece of copper. */
+function outline(arr, pts, r) {
+  const seg = (a, b) => arr.push(a[0], a[1], 0, b[0], b[1], 0);
+  const arc = (c, from, to, n) => { for (let i = 0; i < n; i++) { const a0 = from + (to - from) * i / n, a1 = from + (to - from) * (i + 1) / n; seg([c[0] + r * Math.cos(a0), c[1] + r * Math.sin(a0)], [c[0] + r * Math.cos(a1), c[1] + r * Math.sin(a1)]); } };
+  if (pts.length === 1) return arc(pts[0], 0, Math.PI * 2, 16);
+  if (pts.length === 2) {
+    const [a, b] = pts, len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len < 1e-6) return arc(a, 0, Math.PI * 2, 12);
+    const nx = -(b[1] - a[1]) / len * r, ny = (b[0] - a[0]) / len * r, at = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    seg([a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny]); seg([a[0] - nx, a[1] - ny], [b[0] - nx, b[1] - ny]);
+    arc(a, at + Math.PI / 2, at + Math.PI * 1.5, 6); arc(b, at - Math.PI / 2, at + Math.PI / 2, 6);
+    return undefined;
+  }
+  pts.forEach((p, i) => seg(p, pts[(i + 1) % pts.length]));
+  return undefined;
+}
+
+const FACES = [[[1, 0, 0], [[1, -1, -1], [1, 1, -1], [1, 1, 1], [1, -1, 1]]], [[-1, 0, 0], [[-1, 1, -1], [-1, -1, -1], [-1, -1, 1], [-1, 1, 1]]],
+  [[0, 1, 0], [[1, 1, -1], [-1, 1, -1], [-1, 1, 1], [1, 1, 1]]], [[0, -1, 0], [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1]]],
+  [[0, 0, 1], [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]]], [[0, 0, -1], [[-1, 1, -1], [1, 1, -1], [1, -1, -1], [-1, -1, -1]]]];
+const ROUND = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+
+/** Boxes, round wires and balls gathered into one geometry, each corner with a colour; and the boxes' edges as lines. */
+function solids() {
+  const pos = [], nor = [], col = [], lines = [];
+  const put = (p, n, c) => { pos.push(p[0], p[1], p[2]); nor.push(n[0], n[1], n[2]); col.push(c[0], c[1], c[2]); };
+  return {
+    /** A box: its middle, its size, turned by `a` (radians) about z. */
+    box(at, size, a = 0, c = [1, 1, 1]) {
+      const co = Math.cos(a), si = Math.sin(a), h = size.map((v) => v / 2);
+      const P = (k) => [at[0] + co * k[0] * h[0] - si * k[1] * h[1], at[1] + si * k[0] * h[0] + co * k[1] * h[1], at[2] + k[2] * h[2]];
+      for (const [n, q] of FACES) { const N = [co * n[0] - si * n[1], si * n[0] + co * n[1], n[2]], [p0, p1, p2, p3] = q.map(P); for (const p of [p0, p1, p2, p0, p2, p3]) put(p, N, c); }
+      ROUND.forEach(([x, y], i) => { const [u, v] = ROUND[(i + 1) % 4]; lines.push(...P([x, y, 1]), ...P([u, v, 1]), ...P([x, y, -1]), ...P([u, v, -1]), ...P([x, y, 1]), ...P([x, y, -1])); });
+    },
+    /** A round wire from a to b. */
+    wire(a, b, r, c = [1, 1, 1], n = 10) {
+      const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], len = Math.hypot(...d);
+      if (len < 1e-6) return;
+      const z = d.map((v) => v / len), k = Math.abs(z[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+      let u = [z[1] * k[2] - z[2] * k[1], z[2] * k[0] - z[0] * k[2], z[0] * k[1] - z[1] * k[0]];
+      const ul = Math.hypot(...u); u = u.map((v) => v / ul);
+      const v = [z[1] * u[2] - z[2] * u[1], z[2] * u[0] - z[0] * u[2], z[0] * u[1] - z[1] * u[0]];
+      const at = (i) => { const t = i / n * Math.PI * 2, cs = Math.cos(t), sn = Math.sin(t); return [u[0] * cs + v[0] * sn, u[1] * cs + v[1] * sn, u[2] * cs + v[2] * sn]; };
+      for (let i = 0; i < n; i++) {
+        const n0 = at(i), n1 = at(i + 1), A = (e, m) => [e[0] + m[0] * r, e[1] + m[1] * r, e[2] + m[2] * r];
+        put(A(a, n0), n0, c); put(A(a, n1), n1, c); put(A(b, n1), n1, c); put(A(a, n0), n0, c); put(A(b, n1), n1, c); put(A(b, n0), n0, c);
+      }
+    },
+    /** A ball: where a wire bends. */
+    ball(at, r, c = [1, 1, 1], n = 8) {
+      const P = (i, j) => { const t = i / n * Math.PI * 2, f = j / (n / 2) * Math.PI, s = Math.sin(f); return [s * Math.cos(t), s * Math.sin(t), Math.cos(f)]; };
+      const A = (m) => [at[0] + m[0] * r, at[1] + m[1] * r, at[2] + m[2] * r];
+      for (let i = 0; i < n; i++) for (let j = 0; j < n / 2; j++) { const q = [P(i, j), P(i, j + 1), P(i + 1, j + 1), P(i + 1, j)]; for (const m of [q[0], q[1], q[2], q[0], q[2], q[3]]) put(A(m), m, c); }
+    },
+    geometry() {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      return g;
+    },
+    get lines() { return lines; },
+  };
+}
+
+// solder between a pad's edge and what it holds: how far in, how far up. Hollow, as solder that has wetted both
+const LOFT = [[0, 0], [0.45, 0.1], [0.8, 0.42], [1, 1]];
+/** Solder gathered into one geometry: each piece a skin from one ring (the pad's outline) up to another (what stands on it). */
+function lofts() {
+  const pos = [], idx = [];
+  return {
+    add(base, top, h, z = 0.03) {
+      const o = pos.length / 3, n = base.length;
+      for (const [f, g] of LOFT) for (let i = 0; i < n; i++) pos.push(base[i][0] + (top[i][0] - base[i][0]) * f, base[i][1] + (top[i][1] - base[i][1]) * f, z + h * g);
+      const [mx, my] = middle(top);
+      pos.push(mx, my, z + h);
+      for (let s = 0; s + 1 < LOFT.length; s++) for (let i = 0; i < n; i++) { const A = o + s * n + i, B = o + s * n + (i + 1) % n; idx.push(A, B, B + n, A, B + n, A + n); }
+      const last = o + (LOFT.length - 1) * n;
+      for (let i = 0; i < n; i++) idx.push(last + i, last + (i + 1) % n, last + n);
+    },
+    geometry() {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      return g;
+    },
+  };
+}
+
+/** The colour of a part's body, by the letters of its reference. */
 function bodyColour(ref) {
   const p = /^[A-Za-z]+/.exec(ref)?.[0].toUpperCase() ?? '';
   return p === 'C' ? '#b89a6a' : p === 'R' ? '#23262d' : p.startsWith('LED') || p === 'D' ? '#e8e4d8' : /^(J|X|P|CN|SV|JP|K)/.test(p) ? '#30343c' : p === 'L' ? '#5a5f6a' : /^(SW|S|BTN)/.test(p) ? '#8a8f99' : '#1d2026';
 }
 
 /** hooks: { project(), notes() → the project's rows, call(path, method, body) → {status, data}, tell, notice, saved(),
+ *  shader(name) → the GLSL of a material of the project's (Monet's `copper` and `solder` among them), or null,
  *  built(note) → {glb, faces, key} its build as it is now (addresses, and what tells one build from the next), or null, schematic(name): go to the circuit } */
 export function createPcb(room, list, hooks) {
   room.innerHTML = `<div class="docs-bar sch-bar">
@@ -116,8 +217,10 @@ export function createPcb(room, list, hooks) {
       </span>
       <span class="docs-sep"></span>
       <label class="sch-speed" title="pull the layers apart to look between them: each stays at its place in the stack">stack <input type="range" id="pcbStack" min="0" max="1" step="0.01" value="0"></label>
+      <span class="sch-tools pcb-chips" id="pcbLayers" title="click a layer: only it is shown, and tracks are drawn on it · again: all of them · Shift-click: show or hide it · keys 1 2 3 …, 0 for all"></span>
       <span class="sch-tools"><button data-pview="top" title="from above">Top</button><button data-pview="bottom" title="from below, turned over left to right">Bottom</button><button data-pview="iso" title="from the corner">3D</button><button data-pview="fit" title="the whole board in view">Fit</button></span>
       <button id="pcbColours" title="each layer in its own colour and the board seen through, or the board as it is made">Layer colours</button>
+      <button id="pcbWire" title="the outline of every piece of copper drawn over the board, each layer in its colour, through the board and the parts; and the parts' edges">Wire</button>
       <button id="pcbSync" title="the schematic's parts onto the board (those with a footprint, beside the board until they are placed) and its nets onto the pads">From schematic</button>
       <button id="pcbSch" title="the circuit of this board, in the Schematic room">Schematic</button>
     </div>
@@ -130,9 +233,16 @@ export function createPcb(room, list, hooks) {
   const cv = $('#pcbView');
   let three = null, project = null, note = null, board = null, copper = null, sha = null, facts = null, hasCircuit = false;
   let layers = [], zs = {}, items = {}, bodies = [], netIds = new Map(), pads = {};
-  let explode = 0, colours = false, tool = 'select', active = null, picked = null, route = null, drag = null, down = null, mouse = null;
+  let explode = 0, colours = false, wire = false, tool = 'select', active = null, picked = null, route = null, drag = null, down = null, mouse = null;
   let dirty = false, saving = false, saveTimer = 0, owed = {}, undo = [], redo = [], frame = 0, modelOf = '', hoverWords = '', shifted = false;
-  const show = { parts: true, silk: true, pours: true, rats: true }, hidden = new Set();
+  const show = { parts: true, solder: true, silk: true, pours: true, rats: true, grid: true }, hidden = new Set();
+  /** The board is looked through: a layer hidden, the layers pulled apart, or each in its colour. */
+  const through = () => colours || explode > 0.001 || hidden.size > 0;
+  /** Are the parts of a side shown: with the outer layer they stand on. */
+  const partsOn = (side) => show.parts && !hidden.has(side === 'top' ? layers[0] : layers.at(-1));
+  // the two metals, by Monet's materials of those names (the project's own of the same name goes first)
+  const plated = (color, common = {}) => surfaceMaterial(hooks.shader?.('copper') || METAL, { color, common: { side: THREE.DoubleSide, ...common } });
+  const soldered = () => surfaceMaterial(hooks.shader?.('solder') || SOLDER, { common: { side: THREE.DoubleSide } });
 
   // ---- the engine: the one the parts are drawn by ---------------------------------------------------------------
   function engine() {
@@ -165,6 +275,11 @@ export function createPcb(room, list, hooks) {
     if (three.sized !== `${w}x${h}`) { three.sized = `${w}x${h}`; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); if (three.first && board) { three.first = false; lookFrom('iso'); } }
     const far = camera.position.distanceTo(controls.target);      // the layers lie hundredths of a mm apart: the near plane follows the eye
     camera.near = Math.max(0.3, far / 60); camera.far = far * 12 + 800; camera.updateProjectionMatrix();
+    if (three.grid && board) {      // the grid lies in the board's own plane: on the face looked at, or on the layer drawn on when the board is looked through
+      const on = through() ? active : camera.position.z > zOf(layers[0]) / 2 ? layers[0] : layers.at(-1);
+      three.grid.position.z = zOf(on) + 0.045 * lift(on);
+      three.grid.visible = show.grid;
+    }
     renderer.render(scene, camera);
   }
   function lookFrom(where) {
@@ -198,9 +313,9 @@ export function createPcb(room, list, hooks) {
 
   function build() {
     const t3 = engine(), world = t3.world;
-    world.traverse((o) => { o.geometry?.dispose?.(); for (const m of o.userData.looks ?? (o.material ? [o.material] : [])) { m.map?.dispose?.(); m.dispose?.(); } });
+    world.traverse((o) => { o.geometry?.dispose?.(); for (const m of [o.userData.looks ?? o.material ?? []].flat(2)) { m.map?.dispose?.(); m.dispose?.(); } });
     world.clear();
-    three.groups = {}; three.pours = []; three.extra = null;
+    three.groups = {}; three.pours = []; three.extra = null; three.fit = null; three.real = null; three.grid = null;
     if (!board) { draw(); return; }
     layers = board.layers ?? ['top', 'bottom'];
     zs = stackOf(board);
@@ -235,33 +350,48 @@ export function createPcb(room, list, hooks) {
     // each layer: its copper, the holes drilled through it, its pours under the tracks, its outline when pulled apart
     const dark = new THREE.MeshBasicMaterial({ color: 0x0b0d13, side: THREE.DoubleSide });
     for (const name of layers) {
-      const group = new THREE.Group(), m = mesher(), hm = mesher(), up = lift(name);
+      const group = new THREE.Group(), m = mesher(), hm = mesher(), up = lift(name), outer = name === layers[0] || name === layers.at(-1), lines = [];
       const byNet = [...items[name]].sort((a, b) => (netIds.get(a.net) ?? 0) - (netIds.get(b.net) ?? 0));
-      for (const it of byNet) m.core(it.pts, it.r, it.role, netIds.get(it.net) ?? 0);
+      // the tracks first, then the pads and vias: two runs of the one geometry, each with its material
+      for (const it of byNet) if (it.role === 0) m.core(it.pts, it.r, it.role, netIds.get(it.net) ?? 0);
+      const tracks = m.count;
+      for (const it of byNet) if (it.role !== 0) m.core(it.pts, it.r, it.role, netIds.get(it.net) ?? 0);
+      for (const it of byNet) outline(lines, it.pts, it.r);
       for (const d of drills) hm.core([[d[0], d[1]]], d[2] / 2);
-      const mesh = new THREE.Mesh(m.geometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.35, side: THREE.DoubleSide }));
-      // as it is made: lit as a part is; in layer colours: flat, each colour exactly its own
-      mesh.userData.looks = [mesh.material, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false })];
+      const geometry = m.geometry();
+      geometry.addGroup(0, tracks, 0); geometry.addGroup(tracks, m.count - tracks, 1);
+      // as it is made: the pads and vias bare metal (the copper shader, tinned), the tracks of an outer layer under the
+      // solder mask, an inner layer bare copper all over; in layer colours: flat, each colour exactly its own
+      const metal = plated('#ffffff', { vertexColors: true });
+      const made = outer ? [new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.1, side: THREE.DoubleSide }), metal] : [metal, metal];
+      const mesh = new THREE.Mesh(geometry, made);
+      mesh.userData.looks = [made, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false })];
       const drilled = new THREE.Mesh(hm.geometry(), dark);
       drilled.position.z = 0.02 * up;
       const edge = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(board.outline.map((p) => new THREE.Vector3(p[0], p[1], 0))), new THREE.LineBasicMaterial({ color: layerColour(layers, name) }));
       group.add(mesh, drilled, edge);
       Object.assign(group.userData, { mesh, edge, pours: [] });
       for (const pour of (copper?.pours ?? []).filter((p) => p.layer === name)) {
-        const made = pourMesh(pour, name);
-        made.position.z = -0.012 * up;
-        group.add(made); group.userData.pours.push(made);
+        const poured = pourMesh(pour, name);
+        poured.position.z = -0.012 * up;
+        group.add(poured); group.userData.pours.push(poured);
+        pour.outline.forEach((q, i) => { const b = pour.outline[(i + 1) % pour.outline.length]; lines.push(q[0], q[1], 0, b[0], b[1], 0); });
       }
+      // the wire overlay: the outline of every piece of copper of the layer, seen through the board and the parts
+      const wires = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(lines, 3)),
+        new THREE.LineBasicMaterial({ color: layerColour(layers, name), transparent: true, opacity: 0.75, depthTest: false, toneMapped: false }));
+      wires.position.z = 0.03 * up; wires.renderOrder = 15;
+      group.add(wires); group.userData.wires = wires;
       three.groups[name] = group;
       world.add(group);
     }
     // through the board: a barrel for every via and drilled pad, seen when the layers are pulled apart
     const tube = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true);
     tube.rotateX(Math.PI / 2);
-    three.barrels = new THREE.InstancedMesh(tube, new THREE.MeshStandardMaterial({ color: '#c8a24a', roughness: 0.4, metalness: 0.6, side: THREE.DoubleSide }), Math.max(1, drills.length));
+    three.barrels = new THREE.InstancedMesh(tube, plated(BARREL), Math.max(1, drills.length));
     three.barrels.count = drills.length; three.drills = drills;
     world.add(three.barrels);
-    silk(); blocks(); marks();
+    silk(); fit(); marks(); sheet();
     three.ghost = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: PICKED, depthTest: false }));
     three.ghost.renderOrder = 20;
     world.add(three.ghost);
@@ -292,7 +422,7 @@ export function createPcb(room, list, hooks) {
     }
     const map = new THREE.CanvasTexture(c);
     map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = three.renderer.capabilities.getMaxAnisotropy();
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: 0.5, metalness: 0.3, side: THREE.DoubleSide }));
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: 0.45, metalness: name === layers[0] || name === layers.at(-1) ? 0.1 : 0.9, side: THREE.DoubleSide }));      // under the mask outside, bare copper between
     mesh.position.set(x0 + w / 2, y0 + h / 2, 0);
     mesh.userData.net = pour.net;
     mesh.userData.looks = [mesh.material, new THREE.MeshBasicMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide, toneMapped: false })];
@@ -334,66 +464,106 @@ export function createPcb(room, list, hooks) {
     }
   }
 
-  /** A plain block on every part, of its footprint's body: what is shown while the Note is not built as it is now. */
-  function blocks() {
-    bodies = [];
-    const t = board.thickness ?? 1.6, cube = new THREE.BoxGeometry(1, 1, 1), sides = { top: [], bottom: [] };
-    for (const [ref, part] of Object.entries(board.parts ?? {})) {
-      const fp = board.footprints?.[part.footprint], body = fp?.body, side = part.side === 'bottom' ? 'bottom' : 'top';
-      // where a click finds the part: its body, else the box of its pads
-      let box = body ? [body.at?.[0] ?? 0, body.at?.[1] ?? 0, body.size[0], body.size[1]] : null;
-      if (!box) { const ps = Object.values(fp?.pads ?? {}); if (!ps.length) continue; const xs = ps.flatMap((p) => [p.at[0] - p.size[0] / 2, p.at[0] + p.size[0] / 2]), ys = ps.flatMap((p) => [p.at[1] - p.size[1] / 2, p.at[1] + p.size[1] / 2]); box = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]; }
-      const [bx, by, sx, sy] = box;
-      bodies.push({ ref, side, pts: [[bx - sx / 2, by - sy / 2], [bx + sx / 2, by - sy / 2], [bx + sx / 2, by + sy / 2], [bx - sx / 2, by + sy / 2]].map((p) => moved(part, ...p)) });
-      if (body) sides[side].push({ ref, at: moved(part, bx, by), rot: part.rot ?? 0, size: body.size });
-    }
-    three.blocks = {};
-    for (const side of ['top', 'bottom']) {
-      const mesh = new THREE.InstancedMesh(cube, new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.05 }), Math.max(1, sides[side].length));
-      mesh.count = sides[side].length;
-      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), colour = new THREE.Color();
-      sides[side].forEach((b, i) => {
-        q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), b.rot * Math.PI / 180);
-        m.compose(new THREE.Vector3(b.at[0], b.at[1], side === 'top' ? t + b.size[2] / 2 : -b.size[2] / 2), q, new THREE.Vector3(b.size[0], b.size[1], b.size[2]));
-        mesh.setMatrixAt(i, m); mesh.setColorAt(i, colour.set(bodyColour(b.ref)));
-      });
-      mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      three.blocks[side] = mesh;
-      three.world.add(mesh);
-    }
+  /** The grid, in the board's own plane and a little beyond it (grid.js): 5 mm, 1 mm and, near enough, the 0.25 mm
+   *  a part or a track lands on. */
+  function sheet() {
+    const xs = board.outline.map((p) => p[0]), ys = board.outline.map((p) => p[1]);
+    const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys), m = Math.max(12, 0.35 * Math.max(w, h));
+    three.grid = gridSheet([0.25, 1, 5], 0.55);
+    three.grid.scale.set(w / 2 + m, h / 2 + m, 1);
+    three.grid.position.set((Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2, 0);
+    three.world.add(three.grid);
   }
 
-  /** The parts as the Note built them (its build as it is now: canvas.js says), in place of the blocks. */
+  /** The parts, as far as their footprints say (packages.js): a body with its terminals, legs and pins on every part
+   *  the Note drew no body of its own for (three.real: those it did), and the solder on every pad of a part that is
+   *  there: a side each, in a frame z up from the face of the board the parts stand on. */
+  function fit() {
+    for (const o of three.fit ? [...Object.values(three.fit), three.pins, three.fill] : []) { o.removeFromParent(); o.traverse((k) => { k.geometry?.dispose?.(); k.material?.dispose?.(); }); }
+    bodies = [];
+    const make = () => ({ body: solids(), metal: solids(), solder: lofts() }), made = { top: make(), bottom: make() }, packs = {}, pins = [], fills = [];
+    for (const [ref, part] of Object.entries(board.parts ?? {})) {
+      const fp = board.footprints?.[part.footprint], body = fp?.body, side = part.side === 'bottom' ? 'bottom' : 'top', other = side === 'top' ? 'bottom' : 'top';
+      // where a click finds the part: its body, else the box of its pads
+      let box = body ? [body.at?.[0] ?? 0, body.at?.[1] ?? 0, body.size[0], body.size[1]] : null;
+      if (!box) { const ps = Object.values(fp?.pads ?? {}); if (!ps.length) continue; const xs = ps.flatMap((q) => [q.at[0] - q.size[0] / 2, q.at[0] + q.size[0] / 2]), ys = ps.flatMap((q) => [q.at[1] - q.size[1] / 2, q.at[1] + q.size[1] / 2]); box = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]; }
+      const [bx, by, sx, sy] = box;
+      bodies.push({ ref, side, pts: [[bx - sx / 2, by - sy / 2], [bx + sx / 2, by - sy / 2], [bx + sx / 2, by + sy / 2], [bx - sx / 2, by + sy / 2]].map((q) => moved(part, ...q)) });
+      const pack = body ? (packs[part.footprint] ??= packageOf(fp)) : null;      // a footprint with no body: nothing stands there, nothing is soldered
+      if (!pack) continue;
+      const to = (x, y, z) => [...moved(part, x, y), z], a = (part.rot ?? 0) * Math.PI / 180, on = made[side];
+      if (!three.real?.has(ref)) {
+        on.body.box(to(...pack.body.at), pack.body.size, a, lin(bodyColour(ref)));
+        for (const k of pack.metal) on.metal.box(to(...k.at), k.size, a);
+        for (const w of pack.wires) on.metal.wire(to(...w.a), to(...w.b), w.r);
+        for (const k of pack.balls) on.metal.ball(to(...k.at), k.r);
+        for (const k of pack.pins) pins.push({ at: moved(part, ...k.at), r: k.r, up: k.up, out: pack.out, side });
+      }
+      for (const k of pack.solder) made[k.far ? other : side].solder.add(k.base.map((q) => moved(part, ...q)), k.top.map((q) => moved(part, ...q)), k.h);
+      for (const pad of Object.values(fp.pads ?? {})) if (pad.drill) fills.push([...moved(part, ...pad.at), pad.drill / 2 - 0.01]);
+    }
+    three.fit = {};
+    for (const side of ['top', 'bottom']) {
+      const group = new THREE.Group(), on = made[side], parts = new THREE.Group();
+      parts.add(new THREE.Mesh(on.body.geometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 })), new THREE.Mesh(on.metal.geometry(), plated(TIN)));
+      const edges = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([...on.body.lines, ...on.metal.lines], 3)),
+        new THREE.LineBasicMaterial({ color: 0xe6eaf4, transparent: true, opacity: 0.6, toneMapped: false }));
+      const solder = new THREE.Mesh(on.solder.geometry(), soldered());
+      group.add(parts, edges, solder);
+      if (side === 'bottom') group.scale.z = -1;      // the same frame, turned over
+      Object.assign(group.userData, { parts, edges, solder });
+      three.fit[side] = group;
+      three.world.add(group);
+    }
+    // through the board: the pins (as long as the stack is pulled apart) and the solder in their holes
+    const rod = new THREE.CylinderGeometry(1, 1, 1, 12), fill = new THREE.CylinderGeometry(1, 1, 1, 12, 1, true);
+    rod.rotateX(Math.PI / 2); fill.rotateX(Math.PI / 2);
+    three.pins = new THREE.InstancedMesh(rod, plated(TIN), Math.max(1, pins.length));
+    three.pins.count = pins.length; three.pinsAt = pins;
+    three.fill = new THREE.InstancedMesh(fill, soldered(), Math.max(1, fills.length));
+    three.fill.count = fills.length; three.fills = fills;
+    three.world.add(three.pins, three.fill);
+  }
+
+  /** The parts the Note drew a body for, as it built them (its build as it is now: canvas.js says). A part that is
+   *  only the plain block of its footprint in the build is left to fit(): its footprint says more than the block. */
   async function model() {
     const built = shifted ? null : hooks.built?.(note), at = `${project}/${note}/${built?.key ?? ''}`;      // a part moved here: the build is of the board before
-    three.model = null;
-    if (!built) { modelOf = ''; return; }
+    const had = three.real?.size;
+    const none = () => { three.model = null; three.real = null; if (had) { fit(); place(); } };
+    if (!built) { modelOf = ''; none(); return; }
     modelOf = at;
     let gltf, described;
-    try { [gltf, described] = await Promise.all([new GLTFLoader().loadAsync(built.glb), fetch(built.faces).then((r) => r.json())]); } catch { return; }
+    try { [gltf, described] = await Promise.all([new GLTFLoader().loadAsync(built.glb), fetch(built.faces).then((r) => r.json())]); } catch { none(); return; }
     if (modelOf !== at || !three || !board) return;
     let mesh = null;
     gltf.scene.traverse((o) => { if (o.isMesh) mesh = o; });
     const g = mesh?.geometry, index = g?.index?.array, t = board.thickness ?? 1.6;
-    if (!index || !(described.parts ?? []).some((p) => p.name !== 'board')) return;
+    if (!index) { none(); return; }
     if (!g.attributes.normal) g.computeVertexNormals();
-    const colour = new Float32Array(g.attributes.position.count * 3).fill(0.5), sides = { top: [], bottom: [] };
-    for (const part of described.parts) {
-      if (part.name === 'board' || /^keepout/.test(part.name)) continue;
+    const colour = new Float32Array(g.attributes.position.count * 3).fill(0.5), sides = { top: [], bottom: [] }, real = new Set();
+    for (const part of described.parts ?? []) {
+      if (part.name === 'board' || /^keepout/.test(part.name) || part.tris[1] <= 12 || !board.parts[part.name]) continue;      // 12 triangles: a plain block
       const c = lin(bodyColour(part.name)), from = part.tris[0] * 3, to = from + part.tris[1] * 3, side = (part.bbox[2] + part.bbox[5]) / 2 < t / 2 ? 'bottom' : 'top';
       for (let i = from; i < to; i++) { colour.set(c, index[i] * 3); sides[side].push(index[i]); }
+      real.add(part.name);
     }
+    if (!real.size) { none(); info(); return; }
     g.setAttribute('color', new THREE.BufferAttribute(colour, 3));
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1, side: THREE.DoubleSide });
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.1, side: THREE.DoubleSide });
     three.model = {};
     for (const side of ['top', 'bottom']) {
       const pg = new THREE.BufferGeometry();
       for (const k of ['position', 'normal', 'color']) pg.setAttribute(k, g.attributes[k]);
       pg.setIndex(sides[side]);
-      three.model[side] = new THREE.Mesh(pg, material);
-      three.world.add(three.model[side]);
+      const drawn = new THREE.Mesh(pg, material);
+      drawn.userData.edges = new THREE.LineSegments(new THREE.EdgesGeometry(pg, 32), new THREE.LineBasicMaterial({ color: 0xe6eaf4, transparent: true, opacity: 0.6, toneMapped: false }));
+      drawn.add(drawn.userData.edges);
+      three.model[side] = drawn;
+      three.world.add(drawn);
     }
-    place(); info();
+    three.real = real;
+    fit(); place(); info();
   }
 
   /** What is not yet joined (a line between the pieces of a net) and where the clearance is broken (a ring). */
@@ -421,13 +591,14 @@ export function createPcb(room, list, hooks) {
   /** Everything at its height: the layers where the stack and the Stack slider put them, the parts on the outer ones. */
   function place() {
     if (!three?.groups || !board) return;
-    const t = board.thickness ?? 1.6, top = zOf(layers[0]), seen = colours || explode > 0.001;
+    const t = board.thickness ?? 1.6, top = zOf(layers[0]), seen = through();
     for (const name of layers) {
       const group = three.groups[name], up = lift(name), outer = name === layers[0] || name === layers.at(-1);
       group.position.z = zOf(name) + (outer ? 0.024 * up : 0);
       group.visible = !hidden.has(name);
       group.userData.edge.visible = explode > 0.02;
       for (const pour of group.userData.pours) pour.visible = show.pours;
+      group.userData.wires.visible = wire;
     }
     three.slab.scale.z = top / t;
     three.slab.material.opacity = seen ? (colours ? 0.34 : 0.5) - 0.2 * explode : 1;
@@ -437,14 +608,26 @@ export function createPcb(room, list, hooks) {
     three.drills.forEach((d, i) => three.barrels.setMatrixAt(i, m.compose(new THREE.Vector3(d[0], d[1], top / 2), new THREE.Quaternion(), new THREE.Vector3(d[2] / 2 + 0.03, d[2] / 2 + 0.03, top))));
     three.barrels.instanceMatrix.needsUpdate = true;
     three.barrels.visible = seen;
-    const real = !!three.model;
+    const none = new THREE.Vector3(0, 0, 0), straight = new THREE.Quaternion();
     for (const side of ['top', 'bottom']) {
-      const z = side === 'top' ? top - t : 0;
-      three.blocks[side].position.z = z; three.blocks[side].visible = show.parts && !real;
-      if (real) { three.model[side].position.z = z; three.model[side].visible = show.parts; }
+      const fitted = three.fit[side], face = side === 'top' ? layers[0] : layers.at(-1);
+      fitted.position.z = side === 'top' ? top : 0;
+      fitted.userData.parts.visible = partsOn(side);
+      fitted.userData.edges.visible = wire && partsOn(side);
+      fitted.userData.solder.visible = show.parts && show.solder && !hidden.has(face);      // the solder lies on a face of the board, whichever side its part is on
+      if (three.model) { three.model[side].position.z = side === 'top' ? top - t : 0; three.model[side].visible = partsOn(side); three.model[side].userData.edges.visible = wire; }
       three.silk[side].position.z = side === 'top' ? top + 0.034 : -0.034;
       three.silk[side].visible = show.silk && !hidden.has(side === 'top' ? layers[0] : layers.at(-1));
     }
+    // a pin goes from in its part, through every layer, and out of the far face
+    three.pinsAt.forEach((k, i) => {
+      const from = k.side === 'top' ? top + k.up : -k.up, to = k.side === 'top' ? -k.out : top + k.out;
+      three.pins.setMatrixAt(i, m.compose(new THREE.Vector3(k.at[0], k.at[1], (from + to) / 2), straight, partsOn(k.side) ? new THREE.Vector3(k.r, k.r, Math.abs(from - to)) : none));
+    });
+    three.pins.instanceMatrix.needsUpdate = true;
+    three.fills.forEach((k, i) => three.fill.setMatrixAt(i, m.compose(new THREE.Vector3(k[0], k[1], top / 2), straight, new THREE.Vector3(k[2], k[2], top))));
+    three.fill.instanceMatrix.needsUpdate = true;
+    three.fill.visible = show.parts && show.solder;
     three.rats.position.z = top + 0.08; three.rats.visible = show.rats;
     three.rings.geometry.setFromPoints(three.broken.flatMap((r) => [new THREE.Vector3(r.a[0], r.a[1], zOf(r.layer) + 0.06 * lift(r.layer)), new THREE.Vector3(r.b[0], r.b[1], zOf(r.layer) + 0.06 * lift(r.layer))]));
     ghost(); draw();
@@ -459,7 +642,7 @@ export function createPcb(room, list, hooks) {
       const outer = name === layers[0] || name === layers.at(-1), own = new THREE.Color(layerColour(layers, name));
       mesh.material = mesh.userData.looks[colours ? 1 : 0];
       const base = colours ? [lin(own), lin(own.clone().lerp(new THREE.Color('#ffffff'), 0.32)), lin(own.clone().lerp(new THREE.Color('#ffffff'), 0.5))]
-        : outer ? [lin('#3f9d68'), lin('#d9d6cc'), lin('#cfcbbd')] : [lin('#c0763a'), lin('#c0763a'), lin('#c8a24a')];
+        : outer ? [lin('#3f9d68'), lin(TIN), lin(TIN)] : [lin(COPPER), lin(COPPER), lin(BARREL)];
       for (let i = 0; i < role.length; i++) {
         const c = base[role[i]], k = hi === 0 ? 1 : net[i] === hi ? -1 : 0.3;
         if (k < 0) col.setXYZ(i, ...bright); else col.setXYZ(i, c[0] * k, c[1] * k, c[2] * k);
@@ -467,7 +650,7 @@ export function createPcb(room, list, hooks) {
       col.needsUpdate = true;
       for (const pour of group.userData.pours) {
         pour.material = pour.userData.looks[colours ? 1 : 0];
-        const c = new THREE.Color(colours ? layerColour(layers, name) : outer ? '#348a5a' : '#a86632').multiplyScalar(colours ? 0.5 : 1);
+        const c = new THREE.Color(colours ? layerColour(layers, name) : outer ? '#348a5a' : COPPER).multiplyScalar(colours ? 0.5 : 1);
         pour.material.color.copy(hi === 0 ? c : pour.userData.net === picked.net ? new THREE.Color(PICKED).multiplyScalar(0.7) : c.multiplyScalar(0.3));
       }
     }
@@ -563,8 +746,8 @@ export function createPcb(room, list, hooks) {
   function pick(e, only = null) {
     if (!board || !three) return null;
     const above = three.camera.position.z > zOf(layers[0]) / 2, order = above ? layers : [...layers].reverse();
-    const through = colours || explode > 0.001, shown = order.filter((n) => !hidden.has(n));
-    for (const name of only ? [only] : through ? shown : shown.slice(0, 1)) {
+    const shown = order.filter((n) => !hidden.has(n));
+    for (const name of only ? [only] : through() ? shown : shown.slice(0, 1)) {
       const p = planePoint(e, zOf(name));
       if (!p) continue;
       let best = null;
@@ -629,6 +812,19 @@ export function createPcb(room, list, hooks) {
     if (!part) return;
     edit('board', () => { if (flip) { if (part.side === 'bottom') delete part.side; else part.side = 'bottom'; } else { part.rot = ((part.rot ?? 0) + 90) % 360; if (!part.rot) delete part.rot; } });
   }
+  /** A layer alone (again: all of them), and tracks drawn on it; with `toggle`, only shown or hidden. */
+  function alone(name, toggle = false) {
+    if (!name) hidden.clear();
+    else if (toggle) { if (hidden.has(name)) hidden.delete(name); else hidden.add(name); }
+    else {
+      const was = layers.every((n) => (n === name) !== hidden.has(n));
+      hidden.clear();
+      if (!was) for (const n of layers) if (n !== name) hidden.add(n);
+      active = name;
+    }
+    if (hidden.has(active)) active = layers.find((n) => !hidden.has(n)) ?? active;
+    bar(); drawList(); place(); info();
+  }
   function setTool(next) {
     tool = next; route = null;
     room.querySelectorAll('[data-ptool]').forEach((b) => b.classList.toggle('on', b.dataset.ptool === tool));
@@ -688,6 +884,8 @@ export function createPcb(room, list, hooks) {
     else if (k === 'r') turnPicked(false); else if (k === 'f') turnPicked(true);
     else if (k === 'v') viaHere();
     else if (k === 'delete' || k === 'backspace') removePicked();
+    else if (k === '0') alone(null);
+    else if (/^[1-9]$/.test(k) && layers[Number(k) - 1]) alone(layers[Number(k) - 1]);
     else return;
     e.stopPropagation();
   });
@@ -700,6 +898,8 @@ export function createPcb(room, list, hooks) {
   $('#pcbRedo').onclick = () => back(redo, undo);
   $('#pcbStack').oninput = () => { explode = Number($('#pcbStack').value); place(); info(); };
   $('#pcbColours').onclick = () => { colours = !colours; bar(); place(); paint(); };
+  $('#pcbWire').onclick = () => { wire = !wire; bar(); place(); };
+  $('#pcbLayers').onclick = (e) => { const b = e.target.closest('[data-chip]'); if (b) alone(b.dataset.chip, e.shiftKey); };
   $('#pcbSch').onclick = () => note && hooks.schematic?.(note);
   $('#pcbSync').onclick = async () => {
     if (!note) return;
@@ -720,6 +920,8 @@ export function createPcb(room, list, hooks) {
     $('#pcbPath').textContent = note ? `${note}.py · BOARD` : '';
     $('#pcbDirty').hidden = !dirty;
     $('#pcbColours').classList.toggle('on', colours);
+    $('#pcbWire').classList.toggle('on', wire);
+    $('#pcbLayers').innerHTML = board ? layers.map((name, i) => `<button data-chip="${esc(name)}" class="${hidden.has(name) ? '' : 'on'}${name === active ? ' active' : ''}" title="${esc(name)}, ${r4(zs[name])} mm up (key ${i + 1})"><span class="swatch" style="background:${layerColour(layers, name)}"></span>${esc(name)}</button>`).join('') : '';
     $('#pcbSch').hidden = !note || !hasCircuit;
     $('#pcbSync').hidden = !note || !hasCircuit;
     $('#pcbEmpty').hidden = !!board;
@@ -734,12 +936,12 @@ export function createPcb(room, list, hooks) {
     const boards = rows.map((n) => `<button class="docs-file${n.name === note ? ' on' : ''}" data-open="${esc(n.name)}" title="${esc(n.name)}.py">${esc(n.name)}</button>`).join('');
     const stack = board ? layers.map((name) => `<label class="pcb-layer${name === active ? ' on' : ''}" title="click the name: tracks are drawn on it"><input type="checkbox" data-layer="${esc(name)}" ${hidden.has(name) ? '' : 'checked'}>
         <span class="swatch" style="background:${layerColour(layers, name)}"></span><span class="name" data-active="${esc(name)}">${esc(name)}</span><span class="muted mono">${r4(zs[name])} mm</span></label>`).join('') : '';
-    const shown = [['parts', 'Parts'], ['silk', 'Silk'], ['pours', 'Pours'], ['rats', 'Not routed']].map(([k, words]) => `<label class="pcb-layer"><input type="checkbox" data-show="${k}" ${show[k] ? 'checked' : ''}><span class="name">${words}</span></label>`).join('');
+    const shown = [['parts', 'Parts'], ['solder', 'Solder'], ['silk', 'Silk'], ['pours', 'Pours'], ['rats', 'Not routed'], ['grid', 'Grid']].map(([k, words]) => `<label class="pcb-layer"><input type="checkbox" data-show="${k}" ${show[k] ? 'checked' : ''}><span class="name">${words}</span></label>`).join('');
     list.innerHTML = `<div class="docs-group">Boards</div>${boards || '<p class="muted mats-none">none yet</p>'}
       ${board ? `<div class="docs-group">Layers, from the top</div>${stack}<div class="docs-group">Shown</div>${shown}` : ''}`;
     list.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => open(b.dataset.open); });
-    list.querySelectorAll('[data-layer]').forEach((b) => { b.onchange = () => { if (b.checked) hidden.delete(b.dataset.layer); else hidden.add(b.dataset.layer); place(); }; });
-    list.querySelectorAll('[data-active]').forEach((b) => { b.onclick = (e) => { e.preventDefault(); active = b.dataset.active; drawList(); status(); ghost(); draw(); }; });
+    list.querySelectorAll('[data-layer]').forEach((b) => { b.onchange = () => alone(b.dataset.layer, true); });
+    list.querySelectorAll('[data-active]').forEach((b) => { b.onclick = (e) => { e.preventDefault(); active = b.dataset.active; bar(); drawList(); ghost(); draw(); }; });
     list.querySelectorAll('[data-show]').forEach((b) => { b.onchange = () => { show[b.dataset.show] = b.checked; place(); }; });
   }
   function info() {
@@ -764,10 +966,13 @@ export function createPcb(room, list, hooks) {
         <div class="mono muted sch-padlist">${esc((n.pads ?? []).slice(0, 60).join('  '))}</div></div></div>`;
     } else if (picked?.pad) card = `<div class="card"><h3>pad <span class="mono">${esc(picked.pad)}</span></h3><div class="body muted">on no net</div></div>`;
     const unrouted = Object.entries(f.pieces ?? {}), broken = f.broken ?? [], differs = f.differs;
-    const built = three?.model ? 'as the Note built them' : hooks.notes().find((n) => n.name === note)?.state === 'built' ? 'plain blocks' : 'plain blocks: the Note waits for a build';
+    const drawn = three?.real?.size ?? 0, waits = hooks.notes().find((n) => n.name === note)?.state !== 'built';
+    const built = drawn ? `${drawn} as the Note built ${drawn === 1 ? 'it' : 'them'}${drawn < (f.parts ?? 0) ? ', the rest by their footprints' : ''}` : waits ? 'by their footprints: the Note waits for a build' : 'by their footprints';
+    const lone = layers.filter((n) => !hidden.has(n));
     el.innerHTML = `${card}<div class="card"><h3>Board</h3><div class="body">
         ${f.size ? row('size', `${f.size[0]} × ${f.size[1]} × ${f.size[2]} mm`) : ''}${row('layers', layers.length)}
-        <div class="pcb-stack">${layers.map((name) => `<div><span class="swatch" style="background:${layerColour(layers, name)}"></span><span>${esc(name)}</span><span class="mono muted">${r4(zs[name])} mm</span></div>`).join('')}</div>
+        <div class="pcb-stack">${layers.map((name) => `<div class="${hidden.has(name) ? 'off' : ''}"><span class="swatch" style="background:${layerColour(layers, name)}"></span><span>${esc(name)}</span><span class="mono muted">${r4(zs[name])} mm</span></div>`).join('')}</div>
+        <p class="muted">${lone.length < layers.length ? `shown: ${esc(lone.join(', ') || 'none')} · 0: all of them. ` : ''}A layer alone: its name in the bar, or its number. Stack pulls them apart, Wire draws every layer's copper through the board.</p>
         ${row('parts', f.parts ?? 0)}${row('pads', f.pads ?? 0)}${row('nets', f.nets ?? 0)}${row('tracks', `${f.tracks ?? 0} · ${f.track_mm ?? 0} mm`)}${row('vias', f.vias ?? 0)}
         ${f.width_min ? row('narrowest track', `${f.width_min} mm`) : ''}${f.drill_min ? row('smallest drill', `${f.drill_min} mm`) : ''}
         ${row('the parts drawn', built)}</div></div>
@@ -819,6 +1024,13 @@ export function createPcb(room, list, hooks) {
     screenOf(x, y, on = layers[0]) {
       const r = cv.getBoundingClientRect(), v = new THREE.Vector3(x, y, typeof on === 'number' ? on : zOf(on)).project(three.camera);
       return [Math.round(r.left + (v.x + 1) / 2 * r.width), Math.round(r.top + (1 - v.y) / 2 * r.height)];
+    },
+    /** Look at a spot of the board from near: x, y in mm, about `span` mm of it in view, from the direction `from` (for a script that takes a picture). */
+    lookAt(x, y, span = 20, from = [0.42, -0.62, 0.66]) {
+      const { camera, controls } = three, half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      controls.target.set(x, y, zOf(layers[0]));
+      camera.position.copy(controls.target).addScaledVector(new THREE.Vector3(...from).normalize(), span / 2 / half);
+      controls.update(); draw();
     },
     /** A picture of the board as it is shown, for the agent's `view`. */
     picture() { if (!three) return null; cancelAnimationFrame(frame); render(); return cv.toDataURL('image/png'); },

@@ -301,7 +301,14 @@ wrong:
   (no check among them). The simulator (`canvas/sim.js`: modified nodal analysis, backward Euler) runs in the page
   only: the server simulates nothing. The PCB room has a renderer of its own with `look.js`; each layer is a
   group at `stackOf()` plus the Stack slider's spread, a pour is a Canvas 2D mask, the parts are the Note's build
-  (by `faces.json` parts, when the row is `built`) else blocks of the footprints' `body`. `monet/eagle.py`
+  (by `faces.json` parts, when the row is `built`) where it drew a body; a part that is a plain block there (12
+  triangles) or not built is drawn by `canvas/packages.js` from its footprint (Kaspar, 2026-12-13: "actual terminals
+  and realistic soldering … metal as one shader, second can be solder"): caps, bent legs, pins, and solder on every
+  pad, a guess by where the pads lie against the body, a picture only (the build stays the block). The metal is
+  Monet's materials `copper` and `solder` through `surface.js` (`hooks.shader`; a project's own of the name goes
+  first). The grid is `canvas/grid.js`, one sheet in the board's plane, and the same sheet is the ground at z 0 in
+  the designer's view (`ground` in canvas.js: not in a picture, a video, under a Note's lights or a shared study).
+  A layer alone: the bar's chips or its number (`alone()`); `Wire` is the copper's outlines drawn through. `monet/eagle.py`
   (`monet.py eagle`) writes a Note from an Eagle design **on the person's computer**, never on the server. The
   node's files stay in its own repository (`tests/test_electronics.py` reads them from beside this one and skips
   without them); the `blinker` template is Monet's own example, and every new workspace gets it.

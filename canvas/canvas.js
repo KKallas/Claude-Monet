@@ -28,6 +28,7 @@ import { createTerminal } from './terminal.js';
 import { createDocs } from './docs.js';
 import { createSchematic } from './schematic.js';
 import { createPcb } from './pcb.js';
+import { gridSheet } from './grid.js';
 import { createShare } from './share.js';
 import { grams, howWords, materialName, materialWords, partWords, poseLines, poseValues, torqueWords } from './facts.js';
 
@@ -202,6 +203,13 @@ scene.add(snapDots, ghosts);
 // there; the others are planes the user put on faces (tags of kind "plane")
 const sheets = new THREE.Group();
 scene.add(sheets);
+// the ground: a grid at z 0 under what is built (grid.js: 1, 10 and 100 mm), in Part, Assembly and Motion; not in a
+// picture or a video, not under a Note's own lights (a dimmed room has no lit floor), not beside a shared study
+const ground = gridSheet([1, 10, 100]);
+let groundOn = true;
+try { groundOn = localStorage.getItem('monet.ground') !== '0'; } catch { /* no storage */ }
+ground.visible = false;
+scene.add(ground);
 const READY = [['front', [0, -1, 0], 0x5b8cff], ['top', [0, 0, 1], 0x4cc38a], ['left', [-1, 0, 0], 0xff6b6b]];
 function planes() {
   const out = READY.map(([name, n, colour]) => ({ name, label: name[0].toUpperCase() + name.slice(1), plane: frameOf(n, [0, 0, 0]), colour, ready: true }));
@@ -419,6 +427,8 @@ function frame(object, keepCamera) {
   box.getSize(size); box.getCenter(centre);
   if (object === groups.part) home.copy(centre);
   radius = Math.max(1, size.length() / 2);
+  ground.scale.set(radius * 5, radius * 5, 1);      // a little under 0: seen from below it lies over the part's foot, without flickering in it
+  ground.position.set(centre.x, centre.y, -radius * 2e-4);
   if (!keepCamera) lookFrom('iso');
   setSection();
 }
@@ -1273,6 +1283,7 @@ controls.addEventListener('change', wake);
     capLight.uPitch.value = 12 * renderer.getPixelRatio();
   }
   if (neonDirty || neonOn !== (sectionOn && cyber())) traceCut();
+  ground.visible = groundOn && !sharing && !lamps.on && S.room !== 'sketch' && !!S.data?.report?.built;
   if (lamps.on) { lamps.update(smokeTime / 1000); lamps.render(camera); } else renderer.render(scene, camera);
   if (!(S.room === 'sketch' && sketch.state.active)) cube.draw(renderer, camera, controls.target, view.clientWidth, view.clientHeight);
   for (const el of $('#planeLabels').children) {      // the name of each plane, at a corner of its sheet
@@ -1320,6 +1331,7 @@ async function drawPicture(width) {
     for (const o of [selLines, selDots, dimLine, dimDots]) o.visible = false;
     renderer.setPixelRatio(k); renderer.setSize(w, h, false);
     lamps.quality(true);
+    ground.visible = false;      // a picture is of what is built, not of the floor it is drawn on
     if (lamps.on) { lamps.update(smokeTime / 1000); lamps.render(camera); } else renderer.render(scene, camera);
     // read at once, before the next frame of the view clears it
     pad = Object.assign(document.createElement('canvas'), { width: canvas.width, height: canvas.height });
@@ -1342,6 +1354,8 @@ window.addEventListener('keydown', (e) => {      // F: frame what is selected (n
   zoomToSelection();
 });
 $('#edges').onclick = (e) => { edgesOn = !edgesOn; e.currentTarget.classList.toggle('on', edgesOn); styleAll(); };
+$('#ground').classList.toggle('on', groundOn);
+$('#ground').onclick = (e) => { groundOn = !groundOn; e.currentTarget.classList.toggle('on', groundOn); try { localStorage.setItem('monet.ground', groundOn ? '1' : '0'); } catch { /* not kept */ } };
 $('#style').innerHTML = Object.entries(STYLES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
 $('#style').value = look.style;
 $('#style').onchange = (e) => {
@@ -1554,6 +1568,7 @@ function shoot() {
       filmClock = { anim: f.anim, frame: f.frames[f.i] };
       lamps.lightly(lit);
       viewTo(at, f.cam);      // the study's camera onto the video's, where the section cuts, what is shown and see-through
+      ground.visible = false;
       placeParts();
       if (lamps.on) { lamps.update(f.i / f.fps, f.cam); lamps.render(f.cam); } else renderer.render(scene, f.cam);
       f.ctx.drawImage(canvas, 0, 0, f.w, f.h);
@@ -3351,6 +3366,7 @@ const elec = { project: () => S.project, notes: () => S.proj?.notes ?? [], ask, 
   } };
 sch = createSchematic($('#schematic'), $('#schematicList'), { ...elec, pcb: (name) => goRoom('pcb').then(() => pcb.note === name || pcb.open(name)) });
 pcb = createPcb($('#pcb'), $('#pcbList'), { ...elec, schematic: (name) => goRoom('schematic').then(() => sch.note === name || sch.open(name)),
+  shader: (name) => S.proj?.materials?.[name]?.files?.['shader.glsl'] || null,      // the board's metal and solder are materials as the parts' are
   built(name) {      // the Note's build as it is now, for the parts on the board: none while it waits for one
     const n = S.proj?.notes.find((x) => x.name === name);
     return n?.state === 'built' ? { glb: `${root}/p/${S.project}/n/${name}/model.glb?r=${S.rev}`, faces: `${root}/p/${S.project}/n/${name}/faces.json?r=${S.rev}`, key: `${n.seconds}` } : null;

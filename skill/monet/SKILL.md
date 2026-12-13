@@ -618,7 +618,7 @@ def leds(p=PARAMS):      # each LED: (x, y, z), or ((x, y, z), normal, depth und
 ### Materials and mass
 
 `status(project)` gives the project's printer and material; `status()` lists the profiles there
-are (`pla`, `petg`, `asa`, `abs`, and not printed: `aluminium`, `steel`, `pom`, `pc`). Each has
+are (`pla`, `petg`, `asa`, `abs`, and not printed: `aluminium`, `steel`, `copper`, `solder`, `pom`, `pc`). Each has
 `density` (g/cm³), `max_temp_c` (where it starts to soften or creep) and `printed`.
 `set_profile(project, printer, material)` changes the project's; `new_project` takes both too.
 

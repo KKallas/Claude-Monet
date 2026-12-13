@@ -1,0 +1,7 @@
+{
+ "name": "Copper",
+ "printed": false,
+ "density": 8.96,
+ "max_temp_c": 200,
+ "notes": "A board's tracks and pads, a part's terminals, legs and pins, wire. Bare it is copper; given a colour it is the plate over it (tin, gold). Not printed."
+}
